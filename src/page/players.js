@@ -278,10 +278,12 @@ export function wirePlayers(chart, node) {
     const share = (t) => Math.min(100, Math.max(0, ((t - from) / (to - from)) * 100));
     chart.dispatchAction({ type: 'dataZoom', dataZoomIndex: 0, start: share(a), end: share(b) });
   };
-  // Heard on the window and on a lost capture too, as a release outside the chart does not always reach it.
+  // Heard on the window, as a release outside the chart does not always reach it. In the capture phase, so the
+  // zoom lands while the pointer still counts as down and the chart redraws at once.
   const ours = (event) => drag?.id === event.pointerId;
-  addEventListener('pointerup', (event) => ours(event) && finish(true));
-  node.addEventListener('lostpointercapture', (event) => ours(event) && finish(true));
+  addEventListener('pointerup', (event) => ours(event) && finish(true), true);
+  // Capture lost with the button still held is no choice made.
+  node.addEventListener('lostpointercapture', (event) => ours(event) && finish(false));
   addEventListener('pointercancel', (event) => ours(event) && finish(false));
   addEventListener('blur', () => finish(false));
   node.addEventListener('dblclick', resetZoom);
