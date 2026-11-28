@@ -305,7 +305,7 @@
   .legend button { display: inline-flex; align-items: center; gap: 7px; font: inherit; color: var(--ink-2); background: none; border: 0; padding: 0; cursor: pointer; }
   .legend button[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
   .legend button strong { min-width: 2.5ch; text-align: left; font-size: var(--t-lead); font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
-  .readout { margin: 2px 0 8px; }
+  .readout-row { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 2px 0 8px; }
   .zoom-box { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--accent) 12%, transparent); border-left: 1px solid var(--accent); border-right: 1px solid var(--accent); }
   .echart { width: 100%; height: 200px; outline: none; }
   .echart:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; }
@@ -596,11 +596,14 @@
             <div class="modes" id="together-switch-box">
               <button type="button" id="together-switch" aria-pressed="true" title="A faint line for all servers together"><svg class="heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.4 2.9 8.5a3 3 0 0 1 0-4.3 3.1 3.1 0 0 1 4.4 0L8 4.9l.7-.7a3.1 3.1 0 0 1 4.4 0 3 3 0 0 1 0 4.3Z"/></svg>Together</button>
             </div>
-            <button type="button" class="link-button" id="zoom-reset" hidden>Reset zoom</button>
             <button type="button" class="link-button" data-table="players-table" aria-expanded="false" aria-controls="players-table">Show as table</button>
           </div>
         </div>
-        <div class="note readout" id="players-readout" aria-live="off">&nbsp;</div>
+        <!-- Reset zoom sits beside the readout, so it does not push the controls above onto a second line. -->
+        <div class="readout-row">
+          <div class="note" id="players-readout" aria-live="off">&nbsp;</div>
+          <button type="button" class="link-button" id="zoom-reset" hidden>Reset zoom</button>
+        </div>
         <div class="plot" id="players-plot">
           <div class="echart" id="players-chart" tabindex="0" role="img" aria-label="Operatives jacked in over time for each server. Use the left and right arrow keys to read values."></div>
           <div class="empty" id="players-empty" hidden>Collecting data. The chart fills in minute by minute.</div>
