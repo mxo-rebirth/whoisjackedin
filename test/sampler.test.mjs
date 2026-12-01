@@ -179,6 +179,94 @@ test('a spell on the page: not before it has lasted, and up to the visit while s
   assert.deepEqual(await assumedAfter([up(7), ...zeros(26), ...ones(3)]), [{ from: begun + MINUTE, to: begun + 27 * MINUTE, ongoing: false }]);
 });
 
+const many = (count, answer) => Array.from({ length: count }, () => answer);
+const at = (minute) => Date.UTC(2026, 10, 18, 10, 0) + minute * MINUTE;
+
+/** Like run, with pauses: a number among the answers is that many minutes without recording. */
+function runWithPauses(answers) {
+  const state = newState();
+  answers.reduce((minute, answer) => {
+    if (typeof answer === 'number') return minute + answer;
+    applySample(state, at(minute), round(answer));
+    return minute + 1;
+  }, 0);
+  return { now: state.latest[first.id], all: state.all[first.id], state };
+}
+const spellsOf = (answers) => (runWithPauses(answers).all.assumed ?? []).map(({ from, to }) => [(from - at(0)) / MINUTE, (to - at(0)) / MINUTE]);
+
+test('time without readings is not time empty', () => {
+  assert.equal(runWithPauses([up(7), up(0), 180, up(0)]).now.emptySince, null, 'a pause in recording');
+  assert.equal(runWithPauses([up(7), up(0), 5, ...zeros(10)]).now.emptySince, null, 'the count starts over after a pause');
+  assert.ok(runWithPauses([up(7), up(0), 5, ...zeros(11)]).now.emptySince);
+  assert.equal(runWithPauses([up(7), ...zeros(9), 5, up(0), ...many(9, silent), up(0)]).now.emptySince, null, 'nine readings before a pause and two after');
+  assert.equal(runWithPauses([up(7), up(0), ...many(9, silent), up(0)]).now.emptySince, null, 'two readings');
+  assert.equal(runWithPauses([up(7), up(0), ...many(60, silent), ...zeros(30)]).now.emptySince, null, 'a confirmed outage');
+  assert.equal(runWithPauses([up(7), up(0), ...many(60, { ok: false, limited: true }), ...zeros(30)]).now.emptySince, null, 'asked too often');
+});
+
+test('a spell is made of the stretches that readings cover', () => {
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...many(11, up(7))]), [[1, 12]]);
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...zeros(5), ...many(2, up(7))]), [[193, 198], [1, 12]]);
+  const { all } = runWithPauses([up(7), ...zeros(12), ...many(60, silent), ...many(11, up(5))]);
+  assert.deepEqual(all.assumed.map(({ from, to }) => [from, to]), [[at(1), at(13)]]);
+  assert.equal(all.outages[0].from, at(13), 'the outage takes over where the spell ends');
+  const still = runWithPauses([up(7), ...zeros(12), 180, up(0)]).now;
+  assert.equal(still.emptySince, at(1), 'still nobody after a pause');
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), up(1), 180, up(1), ...zeros(2), up(7)]), [[194, 197], [1, 13]], 'a visit on both sides of a pause');
+});
+
+test('many players back end it at once, and a visit has to be read for ten minutes', () => {
+  const { now, all } = runWithPauses([up(7), ...zeros(30), ...many(8, up(40)), up(0)]);
+  assert.equal(now.emptySince, null);
+  assert.deepEqual([all.assumed[0].from, all.assumed[0].to, all.emptied.at], [at(1), at(31), at(39)]);
+  assert.equal(runWithPauses([up(7), ...zeros(12), up(6), up(0)]).now.emptySince, null, 'six are many');
+  assert.ok(runWithPauses([up(7), ...zeros(12), up(5), up(0)]).now.emptySince, 'five are a visit');
+  assert.ok(runWithPauses([up(7), ...zeros(12), up(1), ...many(10, silent), up(1), up(0)]).now.emptySince, 'two readings');
+  assert.ok(runWithPauses([up(7), ...zeros(12), up(1), 180, up(1), up(0)]).now.emptySince, 'over a pause');
+  assert.ok(runWithPauses([up(7), ...zeros(12), up(1), 180, ...many(10, up(1)), up(0)]).now.emptySince, 'nine minutes after a pause');
+  assert.ok(runWithPauses([up(7), ...zeros(12), ...many(9, up(1)), 5, up(1), ...many(9, silent), up(1), up(0)]).now.emptySince, 'two readings after a pause');
+});
+
+test('a drop the status page announced is not assumed to be anything', () => {
+  assert.equal(runWithPauses([up(7), ...many(3, down), ...zeros(30)]).now.emptySince, null);
+  assert.equal(runWithPauses([up(7), up(0), down, ...zeros(30)]).now.emptySince, null, 'announced a moment late');
+  assert.equal(runWithPauses([up(7), silent, down, ...zeros(30)]).now.emptySince, null, 'no answer first');
+  assert.ok(runWithPauses([up(7), ...zeros(12), down, up(0)]).now.emptySince, 'it had lasted before');
+});
+
+test('one odd answer does not count an assumed offline server as online', () => {
+  const note = (answers) => {
+    const { state } = runWithPauses(answers);
+    return onlineNote(SERVERS.map((server) => ({ now: state.latest[server.id] })));
+  };
+  const some = `${SERVERS.length - 1} of ${SERVERS.length} servers online`;
+  assert.equal(note([up(7), ...zeros(12), silent]), `${some}, 1 assumed offline`);
+  assert.equal(note([up(7), ...zeros(12), ...many(15, silent)]), some, 'no signal at all');
+  assert.equal(note([up(7), silent]), `${SERVERS.length} of ${SERVERS.length} servers online`);
+});
+
+test('spells are kept as long as the uptime squares show them', () => {
+  const spell = [up(7), ...zeros(12), up(7)];
+  const oneAfterAnother = many(25, spell).flat();
+  assert.equal(spellsOf(oneAfterAnother).length, 25);
+  assert.deepEqual(spellsOf([...spell, 93 * 1440, ...spell]).map(([from]) => from), [14 + 93 * 1440 + 1]);
+  assert.equal(spellsOf([...spell, 90 * 1440, ...spell]).length, 2);
+});
+
+test('an open spell on the page ends where the readings end', async () => {
+  const shown = async (answers) => {
+    const begun = Math.floor((Date.now() - (answers.length - 1) * MINUTE) / MINUTE) * MINUTE;
+    await write([{ set: [STATE_KEY, JSON.stringify(run(answers, begun).state)] }]);
+    const stats = await buildStats('24h', 0);
+    return stats.servers.find((server) => server.id === first.id).allTime.assumed.map(({ from, to, ongoing }) => [(from - begun) / MINUTE, (to - begun) / MINUTE, ongoing]);
+  };
+  assert.deepEqual(await shown([up(7), ...zeros(12), ...many(60, silent)]), [[1, 13, false]], 'no signal');
+  assert.deepEqual(await shown([up(7), ...zeros(12), ...many(40, { ok: false, limited: true })]), [[1, 12, false]], 'asked too often');
+  assert.deepEqual(await shown([up(7), ...zeros(12), ...many(20, { ok: false, limited: true }), up(1)]), [[1, 12, false]], 'a visitor is the first thing read after it');
+  const [open] = await shown([up(7), ...zeros(12), ...many(3, silent)]);
+  assert.deepEqual([open[0], open[2]], [1, true], 'a short gap');
+});
+
 test('the mark goes when someone stays or the server says it is down', () => {
   assert.equal(latestAfter([up(7), ...zeros(12), ...ones(11), up(0)]).emptySince, null);
   const stopped = [up(7), ...zeros(12), ...Array.from({ length: 16 }, () => down)];

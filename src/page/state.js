@@ -46,11 +46,11 @@ addEventListener('storage', (event) => {
   document.dispatchEvent(new Event('mxo:favourite'));
 });
 
-/** Today's calendar date in this time zone, as midnight UTC. Matches the days the server sends. */
 /** The times a server was assumed offline that touch this period, cut to it. */
 export const assumedIn = (server, from, to) =>
   (server.allTime.assumed ?? []).filter((spell) => spell.from < to && spell.to > from).map((spell) => ({ ...spell, from: Math.max(spell.from, from), to: Math.min(spell.to, to) }));
 
+/** Today's calendar date in this time zone, as midnight UTC. Matches the days the server sends. */
 export const todayKey = () => {
   const now = new Date(stats.now);
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());

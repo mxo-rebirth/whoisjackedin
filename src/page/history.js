@@ -329,7 +329,10 @@ function assumedOn(server, t) {
   return assumedIn(server, start, start + DAY).reduce((sum, spell) => sum + spell.to - spell.from, 0);
 }
 
-/** One day in the strip, colored like a status light. Time assumed offline colors the day, and the share stays as measured. */
+// A shorter spell does not color a day, such as one that ran a minute past midnight.
+const ASSUMED_DAY_MS = 10 * 60_000;
+
+/** One day in the strip, colored like a status light. Time assumed offline colors a day with nothing else to show. */
 function uptimeDay(t, day, assumed) {
   const node = html('i');
   const label = dateFmt.format(t);
@@ -339,9 +342,11 @@ function uptimeDay(t, day, assumed) {
   }
   const share = day.online / day.answered;
   const level = uptimeLevel(share);
-  node.className = assumed && level.tone !== 'critical' ? 'assumed' : level.tone;
   const measured = `online ${percent(share)} of the time, ${downtime(day.answered, day.online)}`;
-  node.title = assumed ? `${label}: assumed offline for ${duration(assumed)}. Its status page: ${measured}` : `${label}: ${level.words}, ${measured}`;
+  const also = assumed ? `, assumed offline for ${duration(assumed)}` : '';
+  const violet = level.tone === 'good' && assumed >= ASSUMED_DAY_MS;
+  node.className = violet ? 'assumed' : level.tone;
+  node.title = violet ? `${label}: assumed offline for ${duration(assumed)}. Its status page: ${measured}` : `${label}: ${level.words}, ${measured}${also}`;
   return node;
 }
 
