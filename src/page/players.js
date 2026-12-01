@@ -365,7 +365,7 @@ function tracksOf(shown, from, to, nudge) {
   return { tracks, totals };
 }
 
-/** A server's outages and the times it was assumed offline, cut to a period and in order. */
+/** Outages and spells of a period, in order. */
 function downIn(server, from, to) {
   const spells = assumedIn(server, from, to).map((spell) => ({ ...spell, kind: 'assumed' }));
   const outages = server.allTime.outages.filter((o) => o.to > from && o.from < to).map((o) => ({ ...o, from: Math.max(o.from, from), to: Math.min(o.to, to) }));
@@ -392,8 +392,7 @@ function outageLines(servers, shown, tracks, { from, to, nudge }) {
       const next = outages[n + 1];
       const before = known.findLast(([x]) => x < o.from && !inside(x));
       const after = known.find(([x]) => x > o.to && !inside(x));
-      // A reading between two stretches is where the solid line goes. Without one, they meet: at zero when
-      // either is down, as nobody was read in between.
+      // Stretches with no reading between them meet, at zero when either is down.
       const readBefore = before && (!prev || before[0] > prev.to) ? before[1] : null;
       const readAfter = after && (!next || after[0] < next.from) ? after[1] : null;
       const ground = nudge(k);
@@ -435,7 +434,7 @@ function peaksOf(shown, view, { from, yMax, pixel, nudge }) {
   const inView = steps.filter((step) => xOf(step) >= view.from && xOf(step) <= view.to);
   const ceiling = yMax - PEAK_LABEL_PX * pixel;
   const marks = shown.map((i, k) => {
-    // A visit inside a spell of being assumed offline lies under the dotted line, so it is no peak to point at.
+    // A visit inside a spell has no line to point at.
     const counts = (step) => !assumedThrough(stats.servers[i], step.start, step.end);
     const best = inView.reduce((top, step) => (counts(step) && (step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
     if ((best?.peak[i] ?? 0) <= 0) return null;

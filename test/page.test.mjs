@@ -18,6 +18,12 @@ test('the totals count only servers with a trusted answer', () => {
   assert.match(page, /id="total-note">2 of 3 servers online</);
 });
 
+test('a server assumed offline is named as that, not as online with nobody on', () => {
+  const page = renderPage(template, { ...stats, servers: [stats.servers[0], server('B', { ok: true, online: true, players: 0, emptySince: 5 })] });
+  assert.match(page, /content="4 players online now: A 4, B assumed offline\./);
+  assert.match(page, /id="total-note">1 of 2 servers online, 1 assumed offline</);
+});
+
 test('the analytics script is added only when asked for', () => {
   assert.ok(!renderPage(`${template}</body>`, stats).includes('insights'));
   assert.match(renderPage(`${template}</body>`, stats, { analytics: true }), /<script defer src="\/_vercel\/insights\/script\.js"><\/script>\n<\/body>/);
