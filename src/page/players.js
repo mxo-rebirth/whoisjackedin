@@ -1,5 +1,5 @@
 // The main chart: operatives jacked in over the chosen range, with its legend, zoom and table view.
-import { hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
+import { assumedIn, assumedThrough, hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
 import { amount, DAY, dayLabel, dayTimeFmt, MINUTE, monthDayFmt, niceStep, timeFmt } from './format.js';
 import { $, headCell, html } from './dom.js';
 import { pref, setPref } from './prefs.js';
@@ -166,13 +166,15 @@ export function renderReadout() {
 export function playersTip(t) {
   const step = steps.find((item) => t >= item.start && t < item.end);
   if (!step) return tipBox(dayTimeFmt.format(t), 'not recorded', []);
-  const down = serversInView().filter((server) => !hiddenServers.has(server.id) && server.allTime.outages.some((o) => o.from < step.end && o.to > step.start));
+  const onShow = serversInView().filter((server) => !hiddenServers.has(server.id));
+  const down = onShow.filter((server) => server.allTime.outages.some((o) => o.from < step.end && o.to > step.start));
+  const assumed = onShow.filter((server) => assumedIn(server, step.start, step.end).length);
   // A server with an outage at this moment gets a line of its own: "MxO Revived down".
   return serversTip(
     `${dayTimeFmt.format(step.start)} to ${timeFmt.format(step.end)}`,
     'average',
     stats.servers.map((server, i) => (hiddenServers.has(server.id) ? undefined : step.mean[i])),
-    { together: true, notes: down.map((server) => `${server.name} down`), peaks: step.peak },
+    { together: true, notes: [...down.map((server) => ({ text: `${server.name} down` })), ...assumed.map((server) => ({ text: `${server.name} assumed offline`, tone: 'assumed' }))], peaks: step.peak },
   );
 }
 
@@ -363,32 +365,47 @@ function tracksOf(shown, from, to, nudge) {
   return { tracks, totals };
 }
 
+/** A server's outages and the times it was assumed offline, cut to a period and in order. */
+function downIn(server, from, to) {
+  const spells = assumedIn(server, from, to).map((spell) => ({ ...spell, kind: 'assumed' }));
+  const outages = server.allTime.outages.filter((o) => o.to > from && o.from < to).map((o) => ({ ...o, from: Math.max(o.from, from), to: Math.min(o.to, to) }));
+  return [...outages, ...spells].toSorted((a, b) => a.from - b.from);
+}
+
 /** Outages: bands in the stacked view, dotted stretches in the lines view. Reshapes `tracks` around them. */
 function outageLines(servers, shown, tracks, { from, to, nudge }) {
   // A dotted stretch runs from the outage's exact start to its exact end: along zero when the server said it was
-  // down, as a straight bridge when its feed gave no answer.
-  const banded = shown.map((i) => (stacked ? servers[i].allTime.outages.filter((o) => o.to > from && o.from < to) : []));
+  // down or is assumed to be, as a straight bridge when its feed gave no answer.
+  const all = shown.map((i) => downIn(servers[i], from, to));
+  const banded = stacked ? all : shown.map(() => []);
   const dotted = shown.map((i, k) => {
     if (stacked) return [];
-    const outages = servers[i].allTime.outages
-      .filter((o) => o.to > from && o.from < to)
-      .map((o) => ({ ...o, from: Math.max(o.from, from), to: Math.min(o.to, to) }))
-      .toSorted((a, b) => a.from - b.from);
+    const outages = all[k];
     if (!outages.length) return [];
     const known = tracks[k].filter(([, y]) => y !== null);
     const inside = (x) => outages.some((o) => x >= o.from && x <= o.to);
     const points = [];
     const solid = tracks[k].filter(([x]) => !inside(x));
-    outages.forEach((o) => {
-      const before = known.findLast(([x]) => x < o.from && !inside(x))?.[1] ?? null;
-      const after = known.find(([x]) => x > o.to && !inside(x))?.[1] ?? null;
-      const start = before ?? after ?? nudge(k);
-      const end = after ?? (o.kind === 'offline' ? nudge(k) : start);
-      // The solid line runs level to the edge, breaks, and starts again level at the other edge.
-      solid.push([o.from, start], [(o.from + o.to) / 2, null]);
-      if (after !== null) solid.push([o.to, after]);
+    const ends = [];
+    outages.forEach((o, n) => {
+      const prev = outages[n - 1];
+      const next = outages[n + 1];
+      const before = known.findLast(([x]) => x < o.from && !inside(x));
+      const after = known.find(([x]) => x > o.to && !inside(x));
+      // A reading between two stretches is where the solid line goes. Without one, they meet: at zero when
+      // either is down, as nobody was read in between.
+      const readBefore = before && (!prev || before[0] > prev.to) ? before[1] : null;
+      const readAfter = after && (!next || after[0] < next.from) ? after[1] : null;
       const ground = nudge(k);
-      const path = o.kind === 'offline' ? [[o.from, start], [o.from, ground], [o.to, ground], [o.to, end]] : [[o.from, start], [o.to, end]];
+      const atZero = o.kind !== 'unknown';
+      const start = readBefore ?? (prev ? ends[n - 1] : (readAfter ?? ground));
+      const meetsDown = next && next.kind !== 'unknown';
+      const end = readAfter ?? (atZero || meetsDown ? ground : start);
+      ends.push(end);
+      if (readBefore !== null) solid.push([o.from, start]);
+      solid.push([(o.from + o.to) / 2, null]);
+      if (readAfter !== null) solid.push([o.to, end]);
+      const path = atZero ? [[o.from, start], [o.from, ground], [o.to, ground], [o.to, end]] : [[o.from, start], [o.to, end]];
       points.push(...path, [o.to + 1, null]);
     });
     tracks[k] = solid.toSorted((a, b) => a[0] - b[0]);
@@ -418,7 +435,9 @@ function peaksOf(shown, view, { from, yMax, pixel, nudge }) {
   const inView = steps.filter((step) => xOf(step) >= view.from && xOf(step) <= view.to);
   const ceiling = yMax - PEAK_LABEL_PX * pixel;
   const marks = shown.map((i, k) => {
-    const best = inView.reduce((top, step) => ((step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
+    // A visit inside a spell of being assumed offline lies under the dotted line, so it is no peak to point at.
+    const counts = (step) => !assumedThrough(stats.servers[i], step.start, step.end);
+    const best = inView.reduce((top, step) => (counts(step) && (step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
     if ((best?.peak[i] ?? 0) <= 0) return null;
     const value = best.peak[i];
     return { x: xOf(best), y: Math.min(value, ceiling) + nudge(k), value, above: value > yMax };

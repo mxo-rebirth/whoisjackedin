@@ -115,7 +115,7 @@ export function tipBox(when, what, rows, notes = []) {
   const box = html('div');
   box.append(html('div', 'tip-when', when), html('div', 'tip-what', what));
   box.append(
-    ...notes.map((note) => html('div', 'tip-note', note)),
+    ...notes.map((note) => html('div', `tip-note ${note.tone ?? ''}`, note.text)),
     ...rows.map((row) => {
       const line = html('div', row.sum ? 'tip-row sum' : 'tip-row');
       const value = html('strong', '', row.value);

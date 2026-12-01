@@ -1,7 +1,7 @@
 // The sampler's rules: when a streak of bad answers becomes an outage, what is counted, and the records.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { MINUTE, roundOf, up, useTempStore } from './support.mjs';
+import { down, MINUTE, roundOf, silent, up, useTempStore } from './support.mjs';
 
 await useTempStore('sampler');
 const { applySample, newState } = await import('../lib/sampler.js');
@@ -11,8 +11,6 @@ const { dayOf } = await import('../lib/time.js');
 const { SERVERS } = await import('../lib/sources.js');
 const { write } = await import('../lib/store.js');
 
-const down = { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
-const silent = { ok: false, error: 'timeout' };
 const round = roundOf(SERVERS);
 const first = SERVERS[0];
 

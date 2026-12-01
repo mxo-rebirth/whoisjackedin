@@ -26,8 +26,8 @@ export function link(label, url) {
 }
 
 export function stateIcon(kind) {
-  const color = { good: 'var(--good)', critical: 'var(--critical)', unknown: 'var(--muted)' }[kind];
-  const shape = { good: 'M4.5 8.2l2.3 2.3 4.7-5', critical: 'M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6', unknown: 'M4.8 8h6.4' }[kind];
+  const color = { good: 'var(--good)', critical: 'var(--critical)', assumed: 'var(--assumed)', unknown: 'var(--muted)' }[kind];
+  const shape = { good: 'M4.5 8.2l2.3 2.3 4.7-5', critical: 'M5.2 5.2l5.6 5.6M10.8 5.2l-5.6 5.6', assumed: 'M8 4v4.8M8 11.6v.2', unknown: 'M4.8 8h6.4' }[kind];
   const icon = el('svg', { width: 16, height: 16, viewBox: '0 0 16 16', 'aria-hidden': 'true' });
   el('circle', { cx: 8, cy: 8, r: 8, fill: color }, icon);
   el('path', { d: shape, fill: 'none', stroke: '#fff', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, icon);
