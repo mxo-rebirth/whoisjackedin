@@ -1,6 +1,6 @@
 // The top of the page: one card per server, the ranking and the summary table.
 import { assumedIn, favourite, inViewOrder, RANGE_LABEL, serversInView, setFavourite, stats } from './state.js';
-import { ago, dayTimeFmt, downtime, duration, percent, players, timeFmt, whole } from './format.js';
+import { ago, DAY, dayTimeFmt, downtime, duration, percent, players, timeFmt, whole } from './format.js';
 import { $, el, html, link } from './dom.js';
 import { cell, colorOf, key, rowHead, uptimeCell } from './look.js';
 // What a server's latest answer means is decided in one place, shared with the server.
@@ -206,13 +206,24 @@ export function rankList(target, entries, format, full) {
   );
 }
 
+// Spells of being assumed offline are kept this long, so a longer range can only speak for this much of it.
+const ASSUMED_KEPT_DAYS = 90;
+
 /** The measured downtime over the range, and the time assumed offline where there was any. */
 function downtimeOf(server) {
   const { answered, onlineChecks } = server.summary;
-  const assumed = assumedIn(server, stats.history.from, stats.now).reduce((sum, spell) => sum + spell.to - spell.from, 0);
+  const from = Math.max(stats.history.from, stats.now - ASSUMED_KEPT_DAYS * DAY);
+  const assumed = assumedIn(server, from, stats.now).reduce((sum, spell) => sum + spell.to - spell.from, 0);
   const measured = downtime(answered, onlineChecks);
   if (!assumed) return measured;
-  return `${answered === onlineChecks ? '' : `${measured}, `}assumed offline for ${duration(assumed)}`;
+  const lately = from > stats.history.from ? ` in the last ${ASSUMED_KEPT_DAYS} days` : '';
+  return `${answered === onlineChecks ? '' : `${measured}, `}assumed offline for ${duration(assumed)}${lately}`;
+}
+
+/** "now: 4", or why there is no count to show. */
+function nowText(now) {
+  if (assumedOffline(now)) return 'assumed offline now';
+  return statusOf(now).counted ? `now: ${now.players}` : 'offline now';
 }
 
 export function renderRanking() {
@@ -221,8 +232,7 @@ export function renderRanking() {
     $('rank-players'),
     stats.servers.map((server) => {
       const s = server.summary;
-      const now = statusOf(server.now).counted ? `now: ${server.now.players}` : 'offline now';
-      return { server, value: s.answered ? s.average : null, note: s.answered ? `most at once: ${s.peak}, ${now}` : 'No data yet' };
+      return { server, value: s.answered ? s.average : null, note: s.answered ? `most at once: ${s.peak}, ${nowText(server.now)}` : 'No data yet' };
     }),
     (value) => `${whole(value)} on average`,
   );

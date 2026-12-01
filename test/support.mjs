@@ -15,6 +15,10 @@ export async function useTempStore(name) {
   return dir;
 }
 
+/** A server that says it is down for maintenance, and one whose status page gave no answer. */
+export const down = { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
+export const silent = { ok: false, error: 'timeout' };
+
 /** A server that is up with this many players. */
 export const up = (players) => ({ ok: true, online: true, players, checkedAt: null, details: [] });
 

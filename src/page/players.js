@@ -1,5 +1,5 @@
 // The main chart: operatives jacked in over the chosen range, with its legend, zoom and table view.
-import { assumedIn, hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
+import { assumedIn, assumedThrough, hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
 import { amount, DAY, dayLabel, dayTimeFmt, MINUTE, monthDayFmt, niceStep, timeFmt } from './format.js';
 import { $, headCell, html } from './dom.js';
 import { pref, setPref } from './prefs.js';
@@ -386,21 +386,25 @@ function outageLines(servers, shown, tracks, { from, to, nudge }) {
     const inside = (x) => outages.some((o) => x >= o.from && x <= o.to);
     const points = [];
     const solid = tracks[k].filter(([x]) => !inside(x));
-    outages.forEach((o) => {
-      const before = known.findLast(([x]) => x < o.from && !inside(x))?.[1] ?? null;
-      const after = known.find(([x]) => x > o.to && !inside(x))?.[1] ?? null;
+    const ends = [];
+    outages.forEach((o, n) => {
+      const prev = outages[n - 1];
+      const next = outages[n + 1];
+      const before = known.findLast(([x]) => x < o.from && !inside(x));
+      const after = known.find(([x]) => x > o.to && !inside(x));
+      // A reading between two stretches is where the solid line goes. Without one, they meet: at zero when
+      // either is down, as nobody was read in between.
+      const readBefore = before && (!prev || before[0] > prev.to) ? before[1] : null;
+      const readAfter = after && (!next || after[0] < next.from) ? after[1] : null;
       const ground = nudge(k);
       const atZero = o.kind !== 'unknown';
-      // One that follows straight on from another starts where that one ended: nothing was read in between.
-      const follows = outages.some((other) => other.kind === 'assumed' && other.to === o.from);
-      const leads = o.kind === 'assumed' && outages.some((other) => other.from === o.to);
-      const start = follows ? ground : (before ?? after ?? ground);
-      const otherwise = atZero ? ground : start;
-      const end = leads ? ground : (after ?? otherwise);
-      // The solid line runs level to the edge, breaks, and starts again level at the other edge.
-      if (!follows) solid.push([o.from, start]);
+      const start = readBefore ?? (prev ? ends[n - 1] : (readAfter ?? ground));
+      const meetsDown = next && next.kind !== 'unknown';
+      const end = readAfter ?? (atZero || meetsDown ? ground : start);
+      ends.push(end);
+      if (readBefore !== null) solid.push([o.from, start]);
       solid.push([(o.from + o.to) / 2, null]);
-      if (after !== null && !leads) solid.push([o.to, after]);
+      if (readAfter !== null) solid.push([o.to, end]);
       const path = atZero ? [[o.from, start], [o.from, ground], [o.to, ground], [o.to, end]] : [[o.from, start], [o.to, end]];
       points.push(...path, [o.to + 1, null]);
     });
@@ -431,7 +435,9 @@ function peaksOf(shown, view, { from, yMax, pixel, nudge }) {
   const inView = steps.filter((step) => xOf(step) >= view.from && xOf(step) <= view.to);
   const ceiling = yMax - PEAK_LABEL_PX * pixel;
   const marks = shown.map((i, k) => {
-    const best = inView.reduce((top, step) => ((step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
+    // A visit inside a spell of being assumed offline lies under the dotted line, so it is no peak to point at.
+    const counts = (step) => !assumedThrough(stats.servers[i], step.start, step.end);
+    const best = inView.reduce((top, step) => (counts(step) && (step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
     if ((best?.peak[i] ?? 0) <= 0) return null;
     const value = best.peak[i];
     return { x: xOf(best), y: Math.min(value, ceiling) + nudge(k), value, above: value > yMax };
