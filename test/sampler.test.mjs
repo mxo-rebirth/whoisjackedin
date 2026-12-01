@@ -9,6 +9,7 @@ const { STATE_KEY, rawKey } = await import('../lib/keys.js');
 const { buildStats } = await import('../lib/stats.js');
 const { dayOf } = await import('../lib/time.js');
 const { SERVERS } = await import('../lib/sources.js');
+const { statusOf } = await import('../lib/status.js');
 const { write } = await import('../lib/store.js');
 
 const down = { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
@@ -100,4 +101,38 @@ test('a stand-in never sets the record of all servers together', () => {
   applySample(state, start + MINUTE, round(silent, up(20)));
   const others = SERVERS.length - 2;
   assert.equal(state.total.recordPeak, 20 + others, 'counted from real readings only');
+});
+
+const zeros = (count) => Array.from({ length: count }, () => up(0));
+const latestAfter = (answers) => run(answers).state.latest[first.id];
+
+test('an online server that loses everyone at once is marked empty after ten minutes, and still counts as up', () => {
+  const { state, start } = run([up(7), ...zeros(11)]);
+  const now = state.latest[first.id];
+  assert.equal(now.emptySince, start + MINUTE);
+  assert.deepEqual(statusOf(now), { led: 'emptied', text: 'ONLINE, BUT EMPTY', counted: true });
+  const slot = state.hours[first.code][10];
+  assert.deepEqual([slot[1], slot[2]], [12, 12]);
+  assert.equal(state.all[first.id].outages.length, 0);
+});
+
+test('a short restart, a quiet server and a slow fall are not marked empty', () => {
+  assert.equal(latestAfter([up(7), ...zeros(10)]).emptySince, null, 'nine minutes');
+  assert.equal(latestAfter([up(2), ...zeros(30)]).emptySince, null, 'two players');
+  assert.equal(latestAfter([up(7), up(2), ...zeros(30)]).emptySince, null, 'two steps');
+});
+
+test('a feed error in between does not hide that everyone left', () => {
+  assert.ok(latestAfter([up(7), silent, silent, ...zeros(11)]).emptySince);
+  const { state, start } = run([up(7), ...zeros(11), silent, up(0)]);
+  assert.equal(state.latest[first.id].emptySince, start + MINUTE);
+  assert.equal(latestAfter([up(7), ...Array.from({ length: 20 }, () => silent), ...zeros(11)]).emptySince, null, 'the last count was too old');
+});
+
+test('the mark goes when someone is back or the server says it is down', () => {
+  assert.equal(statusOf(latestAfter([up(7), ...zeros(12), up(1)])).text, 'ONLINE');
+  assert.equal(latestAfter([up(7), ...zeros(12), up(1), ...zeros(12)]).emptySince, null);
+  const stopped = [up(7), ...zeros(12), ...Array.from({ length: 16 }, () => down)];
+  assert.equal(statusOf(latestAfter(stopped)).text, 'OFFLINE');
+  assert.equal(statusOf(latestAfter([...stopped, ...zeros(12)])).text, 'ONLINE', 'nobody has come back yet after being down');
 });

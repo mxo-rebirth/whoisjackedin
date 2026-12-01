@@ -95,7 +95,7 @@ export function serverCard(server, column) {
   const count = html('div');
   const known = now && now.players !== undefined;
   count.append(html('div', 'tile-value', known ? String(now.players) : '–'));
-  const live = status.led === 'good' || status.led === 'critical';
+  const live = ['good', 'emptied', 'critical'].includes(status.led);
   count.append(html('div', 'unit', unitOf(known, now?.players, live)));
   body.append(count);
   if (stats.storage && stats.history.points.length > 1) body.append(sparkline(server, column));
@@ -104,6 +104,9 @@ export function serverCard(server, column) {
   card.append(head, body, peaksOf(server), ...lines.map((line) => html('div', 'note', line)));
   return card;
 }
+
+/** The time, with its day once that is not today. */
+const sinceOf = (t) => (new Date(t).toDateString() === new Date(stats.now).toDateString() ? timeFmt : dayTimeFmt).format(t);
 
 /** The note under a card: a doubtful answer, a feed that stopped answering, or the latest details. */
 function statusNote(server, now, known) {
@@ -114,6 +117,7 @@ function statusNote(server, now, known) {
   }
   if (!known) return null;
   if (!now.ok) return `No answer since ${timeFmt.format(now.failedAt)}`;
+  if (now.online && now.emptySince) return `Online, but empty since ${sinceOf(now.emptySince)}. Everyone left at once.`;
   // The world is already under the name.
   const parts = (now.details ?? []).filter((detail) => detail.label !== 'World' || !server.about?.glance?.world).map((detail) => `${detail.label}: ${detail.value}`);
   parts.push(`checked ${timeFmt.format(now.checkedAt ? new Date(now.checkedAt) : now.at)}`);
