@@ -206,7 +206,7 @@ export function rankList(target, entries, format, full) {
   );
 }
 
-// Spells are kept this long.
+// Older spells are dropped, so a longer range can only speak for this much.
 const ASSUMED_KEPT_DAYS = 90;
 
 /** The downtime over the range, measured and assumed. */
