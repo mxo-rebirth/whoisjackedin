@@ -3,7 +3,7 @@ import { serversInView, stats } from './state.js';
 import { fullDateFmt, monthYearFmt } from './format.js';
 import { $, headCell, html, link } from './dom.js';
 import { colorOf, key } from './look.js';
-import { starButton, statusOf } from './cards.js';
+import { assumedOffline, starButton, statusOf } from './cards.js';
 
 export function renderAbout() {
   // One column per server, so the differences read across.
@@ -55,7 +55,7 @@ function aboutHead(server) {
   const head = html('div', 'server-head');
   const status = statusOf(server.now);
   const badge = html('span', 'status');
-  badge.append(html('span', `led ${status.led}`), status.counted ? `${status.text} · ${server.now.players}` : status.text);
+  badge.append(html('span', `led ${status.led}`), status.counted && !assumedOffline(server.now) ? `${status.text} · ${server.now.players}` : status.text);
   const titles = html('div', 'server-titles');
   titles.append(badge, html('h3', '', server.name));
   if (server.about.glance?.world) titles.append(html('div', 'world', `World ${server.about.glance.world}`));

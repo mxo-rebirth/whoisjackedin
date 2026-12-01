@@ -1,5 +1,5 @@
 // The main chart: operatives jacked in over the chosen range, with its legend, zoom and table view.
-import { hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
+import { assumedIn, hiddenServers, inViewOrder, RANGE_LABEL, serversInView, stats } from './state.js';
 import { amount, DAY, dayLabel, dayTimeFmt, MINUTE, monthDayFmt, niceStep, timeFmt } from './format.js';
 import { $, headCell, html } from './dom.js';
 import { pref, setPref } from './prefs.js';
@@ -166,13 +166,15 @@ export function renderReadout() {
 export function playersTip(t) {
   const step = steps.find((item) => t >= item.start && t < item.end);
   if (!step) return tipBox(dayTimeFmt.format(t), 'not recorded', []);
-  const down = serversInView().filter((server) => !hiddenServers.has(server.id) && server.allTime.outages.some((o) => o.from < step.end && o.to > step.start));
+  const onShow = serversInView().filter((server) => !hiddenServers.has(server.id));
+  const down = onShow.filter((server) => server.allTime.outages.some((o) => o.from < step.end && o.to > step.start));
+  const assumed = onShow.filter((server) => assumedIn(server, step.start, step.end).length);
   // A server with an outage at this moment gets a line of its own: "MxO Revived down".
   return serversTip(
     `${dayTimeFmt.format(step.start)} to ${timeFmt.format(step.end)}`,
     'average',
     stats.servers.map((server, i) => (hiddenServers.has(server.id) ? undefined : step.mean[i])),
-    { together: true, notes: down.map((server) => `${server.name} down`), peaks: step.peak },
+    { together: true, notes: [...down.map((server) => ({ text: `${server.name} down` })), ...assumed.map((server) => ({ text: `${server.name} assumed offline`, tone: 'assumed' }))], peaks: step.peak },
   );
 }
 
@@ -442,6 +444,19 @@ function peakMark(peak, color) {
   };
 }
 
+/** Time assumed offline, as a band in a color of its own. The hover box names the server. */
+function assumedBands(servers, shown, { from, to }) {
+  return shown.map((i) => ({
+    id: `${servers[i].id}-assumed`,
+    type: 'line',
+    data: [],
+    silent: true,
+    animation: false,
+    tooltip: { show: false },
+    markArea: { silent: true, animation: false, itemStyle: { color: INK.assumed, opacity: 0.18 }, label: { show: false }, data: assumedIn(servers[i], from, to).map((spell) => [{ xAxis: spell.from }, { xAxis: spell.to }]) },
+  }));
+}
+
 function seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to }) {
   return [
     // Never drawn. It gives the strip under the chart its shape.
@@ -560,7 +575,7 @@ export function renderPlayers() {
   const { banded, dotted } = outageLines(servers, shown, tracks, { from, to, nudge });
   const live = liveDots(servers, shown, tracks);
   const peaks = stacked ? shown.map(() => null) : peaksOf(shown, view, { from, yMax, pixel, nudge });
-  const series = seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to });
+  const series = [...seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to }), ...assumedBands(servers, shown, { from, to })];
 
   const zoomBase = { filterMode: 'none', minValueSpan: 2 * bucketMs, ...(fresh ? { start: 0, end: 100 } : {}) };
   chart.setOption(

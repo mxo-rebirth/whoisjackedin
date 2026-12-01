@@ -1,12 +1,12 @@
 // The top of the page: one card per server, the ranking and the summary table.
-import { favourite, inViewOrder, RANGE_LABEL, serversInView, setFavourite, stats } from './state.js';
-import { ago, dayTimeFmt, downtime, percent, players, timeFmt, whole } from './format.js';
+import { assumedIn, favourite, inViewOrder, RANGE_LABEL, serversInView, setFavourite, stats } from './state.js';
+import { ago, dayTimeFmt, downtime, duration, percent, players, timeFmt, whole } from './format.js';
 import { $, el, html, link } from './dom.js';
 import { cell, colorOf, key, rowHead, uptimeCell } from './look.js';
 // What a server's latest answer means is decided in one place, shared with the server.
-import { statusOf } from '../../lib/status.js';
+import { assumedOffline, onlineNote, statusOf } from '../../lib/status.js';
 
-export { statusOf };
+export { assumedOffline, statusOf };
 
 
 /** A small line of one server's player count over the selected range. */
@@ -95,7 +95,7 @@ export function serverCard(server, column) {
   const count = html('div');
   const known = now && now.players !== undefined;
   count.append(html('div', 'tile-value', known ? String(now.players) : '–'));
-  const live = ['good', 'emptied', 'critical'].includes(status.led);
+  const live = ['good', 'assumed', 'critical'].includes(status.led);
   count.append(html('div', 'unit', unitOf(known, now?.players, live)));
   body.append(count);
   if (stats.storage && stats.history.points.length > 1) body.append(sparkline(server, column));
@@ -117,7 +117,7 @@ function statusNote(server, now, known) {
   }
   if (!known) return null;
   if (!now.ok) return `No answer since ${timeFmt.format(now.failedAt)}`;
-  if (now.online && now.emptySince) return `Online, but empty since ${sinceOf(now.emptySince)}. Everyone left at once.`;
+  if (assumedOffline(now)) return `Its status page says online, but everyone left at once at ${sinceOf(now.emptySince)} and nobody has stayed since.`;
   // The world is already under the name.
   const parts = (now.details ?? []).filter((detail) => detail.label !== 'World' || !server.about?.glance?.world).map((detail) => `${detail.label}: ${detail.value}`);
   parts.push(`checked ${timeFmt.format(now.checkedAt ? new Date(now.checkedAt) : now.at)}`);
@@ -145,8 +145,7 @@ export function renderNow() {
   const silent = stats.servers.filter((server) => statusOf(server.now).text === 'NO SIGNAL').length;
   const total = counted.reduce((sum, server) => sum + server.now.players, 0);
   $('total-now').textContent = counted.length || !silent ? total : '–';
-  $('total-note').textContent =
-    `${counted.length} of ${stats.servers.length} servers online${silent ? `, ${silent} with no signal` : ''}`;
+  $('total-note').textContent = `${onlineNote(stats.servers)}${silent ? `, ${silent} with no signal` : ''}`;
   // The peaks count all servers together. A count that is higher right now is already the new peak.
   const peaks = stats.total ?? {};
   const beaten = counted.length && total > (peaks.recordPeak ?? -1);
@@ -207,6 +206,15 @@ export function rankList(target, entries, format, full) {
   );
 }
 
+/** The measured downtime over the range, and the time assumed offline where there was any. */
+function downtimeOf(server) {
+  const { answered, onlineChecks } = server.summary;
+  const assumed = assumedIn(server, stats.history.from, stats.now).reduce((sum, spell) => sum + spell.to - spell.from, 0);
+  const measured = downtime(answered, onlineChecks);
+  if (!assumed) return measured;
+  return `${answered === onlineChecks ? '' : `${measured}, `}assumed offline for ${duration(assumed)}`;
+}
+
 export function renderRanking() {
   $('rank-sub').textContent = `over the ${RANGE_LABEL[stats.history.range]}`;
   rankList(
@@ -222,7 +230,7 @@ export function renderRanking() {
     $('rank-uptime'),
     stats.servers.map((server) => {
       const s = server.summary;
-      return { server, value: s.answered ? s.availability : null, note: s.answered ? downtime(s.answered, s.onlineChecks) : 'No data yet' };
+      return { server, value: s.answered ? s.availability : null, note: s.answered ? downtimeOf(server) : 'No data yet' };
     }),
     percent,
     1,
@@ -237,7 +245,7 @@ export function renderSummary() {
       const head = rowHead(server);
       head.append(starButton(server));
       if (!s.answered) row.append(head, cell('–'), cell('–'), cell('–', 'No data yet'));
-      else row.append(head, cell(String(s.peak), dayTimeFmt.format(s.peakAt)), cell(whole(s.average)), uptimeCell(s.availability, downtime(s.answered, s.onlineChecks)));
+      else row.append(head, cell(String(s.peak), dayTimeFmt.format(s.peakAt)), cell(whole(s.average)), uptimeCell(s.availability, downtimeOf(server)));
       return row;
     }),
   );

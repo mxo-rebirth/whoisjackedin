@@ -1,6 +1,6 @@
 // The longer views: day by day, one server at a time, the weekly pattern, uptime, busiest hours, records,
 // outages and short gaps.
-import { favourite, inViewOrder, serversInView, stats, todayKey } from './state.js';
+import { assumedIn, favourite, inViewOrder, serversInView, stats, todayKey } from './state.js';
 import { dateFmt, DAY, dayTimeFmt, downtime, duration, hourLabel, monthDayFmt, monthFmt, niceStep, percent, players, TZ_HOURS, weekdayFmt, whole } from './format.js';
 import { $, headCell, html, stateIcon, tableRow } from './dom.js';
 import { arrowKeys, AXIS_LINE, AXIS_TEXT, BAND_POINTER, cell, chartIn, charts, colorOf, fade, INK, key, mix, rowHead, serverHead, serverRow, serversTip, showTipAt, SPLIT_LINE, stillPage, TIP, uptimeCell, uptimeLevel } from './look.js';
@@ -301,7 +301,7 @@ function uptimeRow(server, today) {
   const online = known.reduce((sum, day) => sum + day.online, 0);
 
   const strip = html('div', 'strip');
-  strip.append(...days.map((t) => uptimeDay(t, byDay.get(t))));
+  strip.append(...days.map((t) => uptimeDay(t, byDay.get(t), assumedOn(server, t))));
   strip.setAttribute('role', 'img');
   const head = html('div', 'uptime-head');
   const name = html('span', 'name');
@@ -309,8 +309,10 @@ function uptimeRow(server, today) {
   const total = html('span');
   if (answered) {
     const span = `${known.length} ${known.length === 1 ? 'day' : 'days'}`;
-    total.append(html('strong', '', percent(online / answered)), html('span', 'note', ` over ${span}`));
-    strip.setAttribute('aria-label', `${server.name}: online ${percent(online / answered)} of the time over ${span} of data`);
+    const assumed = days.reduce((sum, t) => sum + assumedOn(server, t), 0);
+    const also = assumed ? `, assumed offline for ${duration(assumed)}` : '';
+    total.append(html('strong', '', percent(online / answered)), html('span', 'note', ` over ${span}${also}`));
+    strip.setAttribute('aria-label', `${server.name}: online ${percent(online / answered)} of the time over ${span} of data${also}`);
   } else {
     total.append(html('span', 'note', 'no data yet'));
     strip.setAttribute('aria-label', `${server.name}: no data yet`);
@@ -321,8 +323,14 @@ function uptimeRow(server, today) {
   return row;
 }
 
-/** One day in the strip, colored like a status light. */
-function uptimeDay(t, day) {
+/** How long the server was assumed offline on a day of the viewer's. */
+function assumedOn(server, t) {
+  const start = t - TZ_HOURS * 3_600_000;
+  return assumedIn(server, start, start + DAY).reduce((sum, spell) => sum + spell.to - spell.from, 0);
+}
+
+/** One day in the strip, colored like a status light. Time assumed offline colors the day, and the share stays as measured. */
+function uptimeDay(t, day, assumed) {
   const node = html('i');
   const label = dateFmt.format(t);
   if (!day) {
@@ -331,8 +339,9 @@ function uptimeDay(t, day) {
   }
   const share = day.online / day.answered;
   const level = uptimeLevel(share);
-  node.className = level.tone;
-  node.title = `${label}: ${level.words}, online ${percent(share)} of the time, ${downtime(day.answered, day.online)}`;
+  node.className = assumed && level.tone !== 'critical' ? 'assumed' : level.tone;
+  const measured = `online ${percent(share)} of the time, ${downtime(day.answered, day.online)}`;
+  node.title = assumed ? `${label}: assumed offline for ${duration(assumed)}. Its status page: ${measured}` : `${label}: ${level.words}, ${measured}`;
   return node;
 }
 
@@ -444,9 +453,15 @@ export function renderHours() {
   );
 }
 
+const OUTAGE_LOOK = {
+  offline: { icon: 'critical', words: 'server down' },
+  assumed: { icon: 'assumed', words: 'assumed offline (everyone left at once)' },
+  unknown: { icon: 'unknown', words: 'no answer' },
+};
+
 export function renderOutages() {
   const all = stats.servers
-    .flatMap((server) => server.allTime.outages.map((outage) => ({ ...outage, server })))
+    .flatMap((server) => [...server.allTime.outages, ...(server.allTime.assumed ?? []).map((spell) => ({ ...spell, kind: 'assumed' }))].map((outage) => ({ ...outage, server })))
     .toSorted((a, b) => b.from - a.from)
     .slice(0, 12);
   if (!all.length) {
@@ -458,9 +473,9 @@ export function renderOutages() {
     ...all.map((outage) => {
       const item = html('li');
       const what = html('span', 'state');
-      const offline = outage.kind === 'offline';
+      const { icon, words } = OUTAGE_LOOK[outage.kind] ?? OUTAGE_LOOK.unknown;
       const why = outage.detail ? ` (${outage.detail})` : '';
-      what.append(stateIcon(offline ? 'critical' : 'unknown'), `${outage.server.name}: ${offline ? 'server down' : 'no answer'}${why}`);
+      what.append(stateIcon(icon), `${outage.server.name}: ${words}${why}`);
       const length = `${outage.ongoing ? 'still going after' : 'lasted'} ${duration(outage.to - outage.from)}`;
       item.append(what, html('span', 'note', `${dayTimeFmt.format(outage.from)}, ${length}`));
       return item;

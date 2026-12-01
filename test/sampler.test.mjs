@@ -9,7 +9,7 @@ const { STATE_KEY, rawKey } = await import('../lib/keys.js');
 const { buildStats } = await import('../lib/stats.js');
 const { dayOf } = await import('../lib/time.js');
 const { SERVERS } = await import('../lib/sources.js');
-const { statusOf } = await import('../lib/status.js');
+const { onlineNote, statusOf } = await import('../lib/status.js');
 const { write } = await import('../lib/store.js');
 
 const down = { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
@@ -106,17 +106,20 @@ test('a stand-in never sets the record of all servers together', () => {
 const zeros = (count) => Array.from({ length: count }, () => up(0));
 const latestAfter = (answers) => run(answers).state.latest[first.id];
 
-test('an online server that loses everyone at once is marked empty after ten minutes, and still counts as up', () => {
+test('an online server that loses everyone at once is assumed offline after ten minutes, and still counts as up', () => {
   const { state, start } = run([up(7), ...zeros(11)]);
   const now = state.latest[first.id];
   assert.equal(now.emptySince, start + MINUTE);
-  assert.deepEqual(statusOf(now), { led: 'emptied', text: 'ONLINE, BUT EMPTY', counted: true });
+  assert.deepEqual(statusOf(now), { led: 'assumed', text: 'ASSUMED OFFLINE', counted: true });
   const slot = state.hours[first.code][10];
   assert.deepEqual([slot[1], slot[2]], [12, 12]);
+  const servers = SERVERS.map((server) => ({ now: state.latest[server.id] }));
+  assert.equal(onlineNote(servers), `${SERVERS.length - 1} of ${SERVERS.length} servers online, 1 assumed offline`);
+  assert.equal(onlineNote(servers.slice(1)), `${SERVERS.length - 1} of ${SERVERS.length - 1} servers online`);
   assert.equal(state.all[first.id].outages.length, 0);
 });
 
-test('a short restart, a quiet server and a slow fall are not marked empty', () => {
+test('a short restart, a quiet server and a slow fall are not assumed offline', () => {
   assert.equal(latestAfter([up(7), ...zeros(10)]).emptySince, null, 'nine minutes');
   assert.equal(latestAfter([up(2), ...zeros(30)]).emptySince, null, 'two players');
   assert.equal(latestAfter([up(7), up(2), ...zeros(30)]).emptySince, null, 'two steps');
@@ -129,9 +132,54 @@ test('a feed error in between does not hide that everyone left', () => {
   assert.equal(latestAfter([up(7), ...Array.from({ length: 20 }, () => silent), ...zeros(11)]).emptySince, null, 'the last count was too old');
 });
 
-test('the mark goes when someone is back or the server says it is down', () => {
+const ones = (count) => Array.from({ length: count }, () => up(1));
+
+test('a short visit shows as online, and does not undo that everyone left', () => {
   assert.equal(statusOf(latestAfter([up(7), ...zeros(12), up(1)])).text, 'ONLINE');
-  assert.equal(latestAfter([up(7), ...zeros(12), up(1), ...zeros(12)]).emptySince, null);
+  const { state, start } = run([up(7), ...zeros(12), ...ones(3), up(0)]);
+  assert.equal(state.latest[first.id].emptySince, start + MINUTE);
+  assert.equal(latestAfter([up(7), ...zeros(12), ...ones(10), up(0)]).emptySince, start + MINUTE, 'nine minutes');
+  assert.equal(latestAfter([up(7), ...zeros(12), ...ones(6), up(0), ...ones(6), up(0)]).emptySince, start + MINUTE, 'two visits are not added up');
+  assert.equal(latestAfter([up(7), ...zeros(5), up(1), ...zeros(12)]).emptySince, null, 'it had not lasted yet');
+});
+
+test('a spell of being assumed offline is kept, from the drop until someone came back to stay', () => {
+  const spells = (answers) => run(answers).state.all[first.id].assumed ?? [];
+  const start = Date.UTC(2026, 10, 18, 10, 0);
+  const span = (a, b) => [{ from: start + a * MINUTE, to: start + b * MINUTE }];
+  assert.deepEqual(spells([up(7), ...zeros(12), ...ones(11)]), span(1, 13));
+  assert.deepEqual(spells([up(7), ...zeros(12), ...ones(2), ...zeros(3), ...ones(11)]), span(1, 18), 'the short visit is part of it');
+  assert.deepEqual(spells([up(7), ...zeros(12), ...Array.from({ length: 16 }, () => down)]), span(1, 13), 'from then on it is an outage');
+  assert.deepEqual(spells([up(7), ...zeros(9), ...ones(11)]), [], 'a restart');
+});
+
+test('the page gets the spells, also one that is still going, and the uptime stays as measured', async () => {
+  const begun = Math.floor((Date.now() - 29 * MINUTE) / MINUTE) * MINUTE;
+  const { state } = run([up(7), ...zeros(29)], begun);
+  await write([{ set: [STATE_KEY, JSON.stringify(state)] }]);
+  const stats = await buildStats('24h', 0);
+  const mine = stats.servers.find((server) => server.id === first.id);
+  assert.equal(mine.allTime.assumed.length, 1);
+  assert.equal(mine.allTime.assumed[0].from, begun + MINUTE);
+  assert.equal(mine.allTime.assumed[0].ongoing, true);
+  assert.deepEqual(mine.allTime.outages, []);
+  const [answered, online] = mine.allTime.days.reduce(([x, y], day) => [x + day[1], y + day[2]], [0, 0]);
+  assert.equal(answered, online);
+});
+
+test('a spell on the page: not before it has lasted, and up to the visit while someone is on', async () => {
+  const begun = Math.floor((Date.now() - 29 * MINUTE) / MINUTE) * MINUTE;
+  const assumedAfter = async (answers) => {
+    await write([{ set: [STATE_KEY, JSON.stringify(run(answers, begun).state)] }]);
+    const stats = await buildStats('24h', 0);
+    return stats.servers.find((server) => server.id === first.id).allTime.assumed;
+  };
+  assert.deepEqual(await assumedAfter([...Array.from({ length: 24 }, () => up(7)), ...zeros(6)]), []);
+  assert.deepEqual(await assumedAfter([up(7), ...zeros(26), ...ones(3)]), [{ from: begun + MINUTE, to: begun + 27 * MINUTE, ongoing: false }]);
+});
+
+test('the mark goes when someone stays or the server says it is down', () => {
+  assert.equal(latestAfter([up(7), ...zeros(12), ...ones(11), up(0)]).emptySince, null);
   const stopped = [up(7), ...zeros(12), ...Array.from({ length: 16 }, () => down)];
   assert.equal(statusOf(latestAfter(stopped)).text, 'OFFLINE');
   assert.equal(statusOf(latestAfter([...stopped, ...zeros(12)])).text, 'ONLINE', 'nobody has come back yet after being down');
