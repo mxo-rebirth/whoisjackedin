@@ -365,17 +365,22 @@ function tracksOf(shown, from, to, nudge) {
   return { tracks, totals };
 }
 
+/** A server's outages and the times it was assumed offline, cut to a period and in order. */
+function downIn(server, from, to) {
+  const spells = assumedIn(server, from, to).map((spell) => ({ ...spell, kind: 'assumed' }));
+  const outages = server.allTime.outages.filter((o) => o.to > from && o.from < to).map((o) => ({ ...o, from: Math.max(o.from, from), to: Math.min(o.to, to) }));
+  return [...outages, ...spells].toSorted((a, b) => a.from - b.from);
+}
+
 /** Outages: bands in the stacked view, dotted stretches in the lines view. Reshapes `tracks` around them. */
 function outageLines(servers, shown, tracks, { from, to, nudge }) {
   // A dotted stretch runs from the outage's exact start to its exact end: along zero when the server said it was
-  // down, as a straight bridge when its feed gave no answer.
-  const banded = shown.map((i) => (stacked ? servers[i].allTime.outages.filter((o) => o.to > from && o.from < to) : []));
+  // down or is assumed to be, as a straight bridge when its feed gave no answer.
+  const all = shown.map((i) => downIn(servers[i], from, to));
+  const banded = stacked ? all : shown.map(() => []);
   const dotted = shown.map((i, k) => {
     if (stacked) return [];
-    const outages = servers[i].allTime.outages
-      .filter((o) => o.to > from && o.from < to)
-      .map((o) => ({ ...o, from: Math.max(o.from, from), to: Math.min(o.to, to) }))
-      .toSorted((a, b) => a.from - b.from);
+    const outages = all[k];
     if (!outages.length) return [];
     const known = tracks[k].filter(([, y]) => y !== null);
     const inside = (x) => outages.some((o) => x >= o.from && x <= o.to);
@@ -384,13 +389,19 @@ function outageLines(servers, shown, tracks, { from, to, nudge }) {
     outages.forEach((o) => {
       const before = known.findLast(([x]) => x < o.from && !inside(x))?.[1] ?? null;
       const after = known.find(([x]) => x > o.to && !inside(x))?.[1] ?? null;
-      const start = before ?? after ?? nudge(k);
-      const end = after ?? (o.kind === 'offline' ? nudge(k) : start);
-      // The solid line runs level to the edge, breaks, and starts again level at the other edge.
-      solid.push([o.from, start], [(o.from + o.to) / 2, null]);
-      if (after !== null) solid.push([o.to, after]);
       const ground = nudge(k);
-      const path = o.kind === 'offline' ? [[o.from, start], [o.from, ground], [o.to, ground], [o.to, end]] : [[o.from, start], [o.to, end]];
+      const atZero = o.kind !== 'unknown';
+      // One that follows straight on from another starts where that one ended: nothing was read in between.
+      const follows = outages.some((other) => other.kind === 'assumed' && other.to === o.from);
+      const leads = o.kind === 'assumed' && outages.some((other) => other.from === o.to);
+      const start = follows ? ground : (before ?? after ?? ground);
+      const otherwise = atZero ? ground : start;
+      const end = leads ? ground : (after ?? otherwise);
+      // The solid line runs level to the edge, breaks, and starts again level at the other edge.
+      if (!follows) solid.push([o.from, start]);
+      solid.push([(o.from + o.to) / 2, null]);
+      if (after !== null && !leads) solid.push([o.to, after]);
+      const path = atZero ? [[o.from, start], [o.from, ground], [o.to, ground], [o.to, end]] : [[o.from, start], [o.to, end]];
       points.push(...path, [o.to + 1, null]);
     });
     tracks[k] = solid.toSorted((a, b) => a[0] - b[0]);
@@ -442,19 +453,6 @@ function peakMark(peak, color) {
     label: { show: Boolean(peak?.labelled), position: 'top', distance: 4, color: INK.text, fontFamily: MONO, fontSize: 11, formatter: () => (peak.above ? `↑${peak.value}` : String(peak.value)) },
     data: peak ? [{ coord: [peak.x, peak.y], value: peak.value }] : [],
   };
-}
-
-/** Time assumed offline, as a band in a color of its own. The hover box names the server. */
-function assumedBands(servers, shown, { from, to }) {
-  return shown.map((i) => ({
-    id: `${servers[i].id}-assumed`,
-    type: 'line',
-    data: [],
-    silent: true,
-    animation: false,
-    tooltip: { show: false },
-    markArea: { silent: true, animation: false, itemStyle: { color: INK.assumed, opacity: 0.18 }, label: { show: false }, data: assumedIn(servers[i], from, to).map((spell) => [{ xAxis: spell.from }, { xAxis: spell.to }]) },
-  }));
 }
 
 function seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to }) {
@@ -575,7 +573,7 @@ export function renderPlayers() {
   const { banded, dotted } = outageLines(servers, shown, tracks, { from, to, nudge });
   const live = liveDots(servers, shown, tracks);
   const peaks = stacked ? shown.map(() => null) : peaksOf(shown, view, { from, yMax, pixel, nudge });
-  const series = [...seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to }), ...assumedBands(servers, shown, { from, to })];
+  const series = seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, from, to });
 
   const zoomBase = { filterMode: 'none', minValueSpan: 2 * bucketMs, ...(fresh ? { start: 0, end: 100 } : {}) };
   chart.setOption(

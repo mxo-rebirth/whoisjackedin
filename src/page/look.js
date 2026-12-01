@@ -87,7 +87,6 @@ export function paint() {
     page: token('--page'),
     accent: token('--accent'),
     accentDim: token('--accent-dim'),
-    assumed: token('--assumed'),
   });
   AXIS_TEXT.color = INK.muted;
   AXIS_LINE.lineStyle.color = INK.axis;
