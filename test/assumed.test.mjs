@@ -110,23 +110,23 @@ const spellsOf = (answers) => (run(answers).all.assumed ?? []).map(({ from, to }
 test('time without readings is not time empty', () => {
   assert.equal(run([up(7), up(0), 180, up(0)]).now.emptySince, null, 'a pause in recording');
   assert.equal(run([up(7), up(0), 5, ...zeros(10)]).now.emptySince, null, 'the count starts over after a pause');
-  assert.ok(run([up(7), up(0), 5, ...zeros(11)]).now.emptySince);
-  assert.equal(run([up(7), ...zeros(9), 5, up(0), ...many(9, silent), up(0)]).now.emptySince, null, 'nine readings before a pause and two after');
+  assert.equal(run([up(7), up(0), 5, ...zeros(11)]).now.emptySince, null, 'a drop not yet confirmed is lost in a pause');
   assert.equal(run([up(7), up(0), ...many(9, silent), up(0)]).now.emptySince, null, 'two readings');
-  assert.equal(run([up(7), up(0), ...many(60, silent), ...zeros(30)]).all.emptied.from, at(62), 'the count starts over after a silent feed');
-  assert.equal(run([up(7), up(0), ...many(60, limited), ...zeros(30)]).all.emptied.from, at(62), 'and after being asked too often');
+  assert.equal(run([up(7), up(0), ...many(60, silent), ...zeros(30)]).all.emptied, null, 'a silent feed');
+  assert.equal(run([up(7), up(0), ...many(60, limited), ...zeros(30)]).all.emptied, null, 'asked too often');
   assert.equal(run([up(7), up(0), ...many(16, down), ...zeros(30)]).now.emptySince, null, 'an announced outage ends it');
 });
 
 test('a spell is made of the stretches that readings cover', () => {
   assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...many(11, up(7))]), [[1, 12]]);
-  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...zeros(5), ...many(2, up(7))]), [[193, 198], [1, 12]]);
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...zeros(5), ...many(2, up(7))]), [[1, 12]], 'five readings after a pause assume nothing');
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, ...zeros(11), ...many(2, up(7))]), [[193, 204], [1, 12]], 'eleven do');
   const { all } = run([up(7), ...zeros(12), ...many(60, silent), ...many(11, up(5))]);
   assert.deepEqual(all.assumed.map(({ from, to }) => [from, to]), [[at(1), at(12)]]);
   assert.equal(all.outages[0].from, at(13), 'the outage begins after the last reading of the spell');
-  const still = run([up(7), ...zeros(12), 180, up(0)]).now;
-  assert.equal(still.emptySince, at(1), 'still nobody after a pause');
-  assert.deepEqual(spellsOf([up(7), ...zeros(12), up(1), 180, up(1), ...zeros(2), up(7)]), [[194, 197], [1, 13]], 'a visit on both sides of a pause');
+  assert.equal(run([up(7), ...zeros(12), 180, up(0)]).now.emptySince, null, 'one reading after a pause says nothing yet');
+  assert.equal(run([up(7), ...zeros(12), 180, ...zeros(11)]).now.emptySince, at(1), 'ten more do, and the drop stays the same');
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), up(1), 180, up(1), ...zeros(2), up(7)]), [[1, 13]], 'a visit after a pause ends it');
 });
 
 test('many players back end it at once, and a visit has to be read for ten minutes', () => {
@@ -135,10 +135,8 @@ test('many players back end it at once, and a visit has to be read for ten minut
   assert.deepEqual([all.assumed[0].from, all.assumed[0].to, all.emptied.at], [at(1), at(31), at(39)]);
   assert.equal(run([up(7), ...zeros(12), up(6), up(0)]).now.emptySince, null, 'six are many');
   assert.ok(run([up(7), ...zeros(12), up(5), up(0)]).now.emptySince, 'five are a visit');
-  assert.ok(run([up(7), ...zeros(12), up(1), ...many(10, silent), up(1), up(0)]).now.emptySince, 'two readings');
-  assert.ok(run([up(7), ...zeros(12), up(1), 180, up(1), up(0)]).now.emptySince, 'over a pause');
-  assert.ok(run([up(7), ...zeros(12), up(1), 180, ...many(10, up(1)), up(0)]).now.emptySince, 'nine minutes after a pause');
-  assert.ok(run([up(7), ...zeros(12), ...many(9, up(1)), 5, up(1), ...many(9, silent), up(1), up(0)]).now.emptySince, 'two readings after a pause');
+  assert.equal(run([up(7), ...zeros(12), up(1), ...many(10, silent), up(1), up(0)]).all.emptied, null, 'a visit after a break ends it');
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), ...ones(3), 180, up(1)]), [[1, 13]], 'and the spell ends at the first visit');
 });
 
 test('a drop the status page announced is not assumed to be anything', () => {
@@ -188,11 +186,6 @@ test('the mark goes when someone stays or the server says it is down', () => {
   assert.equal(statusOf(latestAfter([...stopped, ...zeros(12)])).text, 'ONLINE', 'nobody has come back yet after being down');
 });
 
-/**
- * Made-up histories, thousands of them: whatever the mix of readings, feed errors, announced stops and pauses, what
- * is assumed must hold to the readings. A spell covers only connected readings of nobody or a visitor, begins at a
- * drop from a full server that nothing announced, and never overlaps another spell or an outage.
- */
 test('readings five minutes apart connect, further apart they do not', () => {
   assert.ok(run([up(7), ...many(4, silent), up(0)]).all.emptied, 'four feed errors in between');
   assert.equal(run([up(7), ...many(5, silent), up(0)]).all.emptied, null, 'five');
@@ -204,13 +197,33 @@ test('ten minutes need ten readings, counted from the last break', () => {
   const sparse = (answer) => [answer, 1, answer, 1, answer, 1, answer, 1, answer, 1, answer];
   assert.equal(run([up(7), ...sparse(up(0))]).now.emptySince, null, 'six readings over ten minutes');
   assert.equal(run([up(7), ...zeros(9), 5, ...sparse(up(0))]).now.emptySince, null, 'nine before a pause do not count after it');
-  assert.ok(run([up(7), ...zeros(12), ...ones(9), 5, ...sparse(up(1))]).all.emptied, 'a visit is counted the same way');
+  assert.equal(run([up(7), ...zeros(12), 5, ...sparse(up(0))]).now.emptySince, null, 'after a break the readings of nobody are counted again');
+  assert.ok(run([up(7), ...zeros(12), ...sparse(up(1))]).all.emptied, 'a visit is counted the same way');
+});
+
+test('a spell is not kept once it is older than the uptime squares, and no one-minute spell is kept after a break', () => {
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 94 * 1440, up(0)]), []);
+  assert.deepEqual(spellsOf([up(7), ...zeros(12), 180, up(0), up(9)]), [[1, 12]]);
+});
+
+test('the page counts a server as assumed offline only while its last reading connects to now', async () => {
+  const begun = Math.floor((Date.now() - 20 * MINUTE) / MINUTE) * MINUTE;
+  await write([{ set: [STATE_KEY, JSON.stringify(run([up(7), ...zeros(12), ...many(8, silent)], begun).state)] }]);
+  const stats = await buildStats('24h', 0);
+  const servers = stats.servers.map((server) => ({ now: server.now }));
+  assert.equal(onlineNote(servers), `${SERVERS.length} of ${SERVERS.length} servers online`, 'checked again like any odd answer, not assumed offline');
+  assert.equal(stats.servers.find((server) => server.id === first.id).now.emptySince, null);
 });
 
 test('an announced stop is forgotten with the next online reading', () => {
   assert.ok(run([up(7), down, ...many(20, up(7)), ...zeros(11)]).now.emptySince);
 });
 
+/**
+ * Made-up histories, thousands of them: whatever the mix of readings, feed errors, announced stops and pauses, what
+ * is assumed must hold to the readings. A spell covers only connected readings of nobody or a visitor, begins at a
+ * drop from a full server that nothing announced, and never overlaps another spell or an outage.
+ */
 test('random histories never assume more than the readings say', () => {
   let seed = 2026;
   const random = () => {
