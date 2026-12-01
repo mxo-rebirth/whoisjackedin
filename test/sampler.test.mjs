@@ -121,8 +121,9 @@ test('an online server that loses everyone at once is assumed offline after ten 
 
 test('a short restart, a quiet server and a slow fall are not assumed offline', () => {
   assert.equal(latestAfter([up(7), ...zeros(10)]).emptySince, null, 'nine minutes');
-  assert.equal(latestAfter([up(2), ...zeros(30)]).emptySince, null, 'two players');
-  assert.equal(latestAfter([up(7), up(2), ...zeros(30)]).emptySince, null, 'two steps');
+  assert.equal(latestAfter([up(5), ...zeros(30)]).emptySince, null, 'five players');
+  assert.ok(latestAfter([up(6), ...zeros(30)]).emptySince, 'six players');
+  assert.equal(latestAfter([up(7), up(5), ...zeros(30)]).emptySince, null, 'two steps');
 });
 
 test('a feed error in between does not hide that everyone left', () => {
