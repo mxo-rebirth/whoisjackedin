@@ -46,11 +46,11 @@ addEventListener('storage', (event) => {
   document.dispatchEvent(new Event('mxo:favourite'));
 });
 
-/** The times a server was assumed offline that touch this period, cut to it. */
+/** The spells of being assumed offline in a period, cut to it. */
 export const assumedIn = (server, from, to) =>
   (server.allTime.assumed ?? []).filter((spell) => spell.from < to && spell.to > from).map((spell) => ({ ...spell, from: Math.max(spell.from, from), to: Math.min(spell.to, to) }));
 
-/** True when one spell of being assumed offline covers the whole period. */
+/** True when one spell covers the whole period. */
 export const assumedThrough = (server, from, to) => (server.allTime.assumed ?? []).some((spell) => spell.from <= from && spell.to >= to);
 
 /** Today's calendar date in this time zone, as midnight UTC. Matches the days the server sends. */

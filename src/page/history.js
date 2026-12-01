@@ -323,16 +323,16 @@ function uptimeRow(server, today) {
   return row;
 }
 
-/** How long the server was assumed offline on a day of the viewer's. */
+/** The time assumed offline on one of the viewer's days. */
 function assumedOn(server, t) {
   const start = t - TZ_HOURS * 3_600_000;
   return assumedIn(server, start, start + DAY).reduce((sum, spell) => sum + spell.to - spell.from, 0);
 }
 
-// A shorter spell does not color a day, such as one that ran a minute past midnight.
+// A spell that ends just past midnight should not color the next day.
 const ASSUMED_DAY_MS = 10 * 60_000;
 
-/** One day in the strip, colored like a status light. Time assumed offline colors a day with nothing else to show. */
+/** One day in the strip, colored like a status light. A measured outage keeps its color. */
 function uptimeDay(t, day, assumed) {
   const node = html('i');
   const label = dateFmt.format(t);
@@ -461,12 +461,13 @@ export function renderHours() {
 const OUTAGE_LOOK = {
   offline: { icon: 'critical', words: 'server down' },
   assumed: { icon: 'assumed', words: 'assumed offline (everyone left at once)' },
+  resumed: { icon: 'assumed', words: 'still assumed offline' },
   unknown: { icon: 'unknown', words: 'no answer' },
 };
 
 export function renderOutages() {
   const all = stats.servers
-    .flatMap((server) => [...server.allTime.outages, ...(server.allTime.assumed ?? []).map((spell) => ({ ...spell, kind: 'assumed' }))].map((outage) => ({ ...outage, server })))
+    .flatMap((server) => [...server.allTime.outages, ...(server.allTime.assumed ?? []).map((spell) => ({ ...spell, kind: spell.resumed ? 'resumed' : 'assumed' }))].map((outage) => ({ ...outage, server })))
     .toSorted((a, b) => b.from - a.from)
     .slice(0, 12);
   if (!all.length) {

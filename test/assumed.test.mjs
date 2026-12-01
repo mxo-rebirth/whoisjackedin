@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { down, MINUTE, roundOf, silent, up, useTempStore } from './support.mjs';
 
 await useTempStore('assumed');
-const { applySample, CONNECT_MS, newState } = await import('../lib/sampler.js');
+const { applySample, newState, spellOf } = await import('../lib/sampler.js');
 const { STATE_KEY } = await import('../lib/keys.js');
 const { buildStats } = await import('../lib/stats.js');
 const { SERVERS } = await import('../lib/sources.js');
@@ -16,7 +16,7 @@ const round = roundOf(SERVERS);
 const first = SERVERS[0];
 const at = (minute) => Date.UTC(2026, 10, 18, 10, 0) + minute * MINUTE;
 
-/** Runs answers for the first server, one a minute from `start`. A number among them is that many minutes without recording. */
+/** One answer a minute. A number is that many minutes without recording. */
 function run(answers, start = at(0)) {
   const state = newState();
   answers.reduce((minute, answer) => {
@@ -87,6 +87,8 @@ test('the page gets the spells, also one that is still going, and the uptime sta
   assert.equal(mine.allTime.assumed.length, 1);
   assert.equal(mine.allTime.assumed[0].from, begun + MINUTE);
   assert.equal(mine.allTime.assumed[0].ongoing, true);
+  assert.equal(mine.now.emptySince, begun + MINUTE, 'the card and the counter read this');
+  assert.equal(statusOf(mine.now).text, 'ASSUMED OFFLINE');
   assert.deepEqual(mine.allTime.outages, []);
   const [answered, online] = mine.allTime.days.reduce(([x, y], day) => [x + day[1], y + day[2]], [0, 0]);
   assert.equal(answered, online);
@@ -215,72 +217,130 @@ test('the page counts a server as assumed offline only while its last reading co
   assert.equal(stats.servers.find((server) => server.id === first.id).now.emptySince, null);
 });
 
+test('a spell that goes on after a break says so, saved and on the page', async () => {
+  const resumed = (answers) => (run(answers).all.assumed ?? []).map((spell) => Boolean(spell.resumed));
+  assert.deepEqual(resumed([up(7), ...zeros(12), up(7)]), [false]);
+  assert.deepEqual(resumed([up(7), ...zeros(12), 20, ...zeros(12), up(7)]), [true, false]);
+  assert.deepEqual(resumed([up(7), ...zeros(12), up(7), ...zeros(12), up(7)]), [false, false], 'a second drop is a drop');
+  const begun = Math.floor((Date.now() - 44 * MINUTE) / MINUTE) * MINUTE;
+  await write([{ set: [STATE_KEY, JSON.stringify(run([up(7), ...zeros(12), 20, ...zeros(12)], begun).state)] }]);
+  const { servers } = await buildStats('24h', 0);
+  assert.deepEqual(servers.find((server) => server.id === first.id).allTime.assumed.map((spell) => [Boolean(spell.resumed), spell.ongoing]), [[true, true], [false, false]]);
+});
+
 test('an announced stop is forgotten with the next online reading', () => {
   assert.ok(run([up(7), down, ...many(20, up(7)), ...zeros(11)]).now.emptySince);
 });
 
-/**
- * Made-up histories, thousands of them: whatever the mix of readings, feed errors, announced stops and pauses, what
- * is assumed must hold to the readings. A spell covers only connected readings of nobody or a visitor, begins at a
- * drop from a full server that nothing announced, and never overlaps another spell or an outage.
- */
-test('random histories never assume more than the readings say', () => {
-  let seed = 2026;
-  const random = () => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed / 0x7fffffff;
+test('ten readings, not nine, and only while the server says it is online', () => {
+  const nine = [...zeros(8), 2, up(0)];
+  assert.equal(run([up(7), ...nine]).now.emptySince, null, 'nine readings over ten minutes');
+  assert.equal(run([up(7), ...nine, up(0)]).now.emptySince, at(1), 'the tenth');
+  const closed = run([up(7), ...zeros(12), ...many(40, down)]);
+  assert.equal(closed.all.emptied, null, 'a server that is down is not also assumed to be');
+  assert.equal(statusOf(closed.now).text, 'OFFLINE');
+  // Quick checks, so the last empty reading is still close.
+  const quick = run([up(7), ...zeros(12)]);
+  many(15, down).forEach((answer, k) => applySample(quick.state, at(12) + (k + 1) * 10_000, round(answer)));
+  assert.equal(statusOf(quick.state.latest[first.id]).text, 'OFFLINE');
+});
+
+/** mulberry32: the same numbers every time, and they do not soon repeat. */
+function randomFrom(start) {
+  let seed = start;
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let mixed = Math.imul(seed ^ (seed >>> 15), seed | 1);
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), mixed | 61);
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / 2 ** 32;
   };
-  const event = () => {
-    const r = random();
-    if (r < 0.32) return up(0);
-    if (r < 0.46) return up(1 + Math.floor(random() * 5));
-    if (r < 0.64) return up(6 + Math.floor(random() * 30));
-    if (r < 0.74) return silent;
-    if (r < 0.8) return limited;
-    if (r < 0.88) return down;
-    return 1 + Math.floor(random() * 20);
+}
+
+/** Built in stretches, as single random answers almost never stay at zero for long. */
+function madeUp(random) {
+  const upTo = (n) => 1 + Math.floor(random() * n);
+  const stretch = () => {
+    const kind = random();
+    if (kind < 0.34) return zeros(upTo(16));
+    if (kind < 0.5) return many(upTo(13), up(upTo(5)));
+    if (kind < 0.7) return many(upTo(4), up(5 + upTo(30)));
+    if (kind < 0.8) return many(upTo(20), silent);
+    if (kind < 0.86) return many(upTo(8), limited);
+    if (kind < 0.92) return many(upTo(18), down);
+    return [upTo(kind < 0.96 ? 5 : 40)];
   };
+  return Array.from({ length: 3 + upTo(10) }, stretch).flat();
+}
+
+const word = (answer) => {
+  if (typeof answer === 'number') return `pause ${answer}`;
+  if (answer.ok) return `${answer.online ? '' : 'down '}${answer.players}`;
+  return answer.limited ? 'limited' : 'silent';
+};
+
+function readIn(history) {
+  const readings = [];
+  const stops = [];
+  history.reduce((minute, answer) => {
+    if (typeof answer === 'number') return minute + answer;
+    if (answer.ok && answer.online) readings.push({ t: at(minute), players: answer.players });
+    if (answer.ok && !answer.online) stops.push(at(minute));
+    return minute + 1;
+  }, 0);
+  return { readings, stops };
+}
+
+/** The falls that lasted, worked out from the readings without the sampler's rule. */
+function fallsThatLasted({ readings, stops }) {
+  const joined = (a, b) => b.t - a.t <= 5 * MINUTE && !stops.some((stop) => stop > a.t && stop < b.t);
+  return readings.flatMap((reading, i) => {
+    const before = readings[i - 1];
+    if (!before || before.players < 6 || reading.players !== 0 || !joined(before, reading)) return [];
+    const rest = readings.slice(i);
+    const broken = rest.findIndex((next, k) => k > 0 && (next.players > 0 || !joined(rest[k - 1], next)));
+    const stayed = broken < 0 ? rest : rest.slice(0, broken);
+    return stayed.length >= 10 && stayed.at(-1).t - reading.t >= 10 * MINUTE ? [reading.t] : [];
+  });
+}
+
+test('random histories: nothing is assumed beyond the readings, and no fall that lasted is missed', () => {
+  const random = randomFrom(2026);
+  const seen = { stories: new Set(), spells: 0, falls: 0, later: 0, visited: 0, open: 0 };
   const check = (history) => {
-    const state = newState();
-    const readings = [];
-    const stops = [];
-    const drops = new Set();
-    history.reduce((minute, answer) => {
-      if (typeof answer === 'number') return minute + answer;
-      const t = at(minute);
-      applySample(state, t, round(answer));
-      if (answer.ok && answer.online) readings.push({ t, players: answer.players });
-      if (answer.ok && !answer.online) stops.push(t);
-      if (state.all[first.id].emptied) drops.add(state.all[first.id].emptied.at);
-      return minute + 1;
-    }, 0);
-    const all = state.all[first.id];
-    const open = all.emptied?.lasted ? [{ from: all.emptied.from, to: all.emptied.backAt ?? all.emptied.seen }] : [];
+    const { now, all } = run(history);
+    const read = readIn(history);
+    const { readings, stops } = read;
+    const story = history.map(word).join(', ');
+    const open = all.emptied?.lasted ? spellOf(all.emptied, all.emptied.backAt ?? all.emptied.seen) : [];
     const spells = [...open, ...(all.assumed ?? [])];
-    const word = (answer) => {
-      if (typeof answer === 'number') return `pause ${answer}`;
-      if (answer.ok) return `${answer.online ? '' : 'down '}${answer.players}`;
-      return answer.limited ? 'limited' : 'silent';
-    };
-    const story = JSON.stringify(history.map(word));
+    const falls = fallsThatLasted(read);
     spells.forEach((spell, k) => {
       const within = readings.filter((reading) => reading.t >= spell.from && reading.t <= spell.to);
-      assert.ok(spell.to >= spell.from, story);
-      assert.ok(within.length && within[0].t === spell.from && within.at(-1).t === spell.to, `a spell begins and ends at a reading: ${story}`);
-      assert.ok(within.slice(0, -1).every((reading) => reading.players < 6), `only nobody or a visitor inside: ${story}`);
-      assert.ok(within.every((reading, i) => !i || reading.t - within[i - 1].t <= CONNECT_MS), `connected readings only: ${story}`);
-      const next = spells[k + 1];
-      if (next) assert.ok(next.to <= spell.from, `spells in order, not overlapping: ${story}`);
-      all.outages.forEach((outage) => assert.ok(outage.to <= spell.from || outage.from >= spell.to, `no overlap with an outage: ${story}`));
+      assert.ok(spell.to > spell.from && within[0]?.t === spell.from && within.at(-1).t === spell.to, `begins and ends at a reading: ${story}`);
+      assert.ok(within[0].players === 0 && within.slice(0, -1).every((reading) => reading.players < 6), `only nobody or a visitor inside: ${story}`);
+      assert.ok(within.every((reading, i) => !i || reading.t - within[i - 1].t <= 5 * MINUTE), `connected readings only: ${story}`);
+      assert.ok(spell.to - spell.from >= 10 * MINUTE && within.length >= 10, `long enough: ${story}`);
+      assert.equal(Boolean(spell.resumed), !falls.includes(spell.from), `only a spell that goes on after a break is resumed: ${story}`);
+      assert.ok(falls.some((fall) => fall <= spell.from), `traces back to a fall: ${story}`);
+      assert.ok(!spells[k + 1] || spells[k + 1].to <= spell.from, `in order, not overlapping: ${story}`);
+      assert.ok(all.outages.every((outage) => outage.to <= spell.from || outage.from >= spell.to), `no overlap with an outage: ${story}`);
+      seen.visited += within.some((reading) => reading.players > 0 && reading.t < spell.to) ? 1 : 0;
     });
-    drops.forEach((t) => {
-      const index = readings.findIndex((reading) => reading.t === t);
-      const before = readings[index - 1];
-      assert.ok(index > 0 && readings[index].players === 0 && before.players >= 6 && t - before.t <= CONNECT_MS, `a drop from a full server: ${story}`);
-      assert.ok(!stops.some((stop) => stop > before.t && stop < t), `nothing announced before the drop: ${story}`);
-    });
-    const latest = state.latest[first.id];
-    if (latest.emptySince) assert.ok(all.emptied?.lasted && latest.players === 0 && latest.online, story);
+    falls.forEach((fall) => assert.ok(spells.some((spell) => spell.from <= fall && spell.to >= fall), `a fall that lasted is kept: ${story}`));
+    if (now?.emptySince) {
+      assert.ok(all.emptied.lasted && now.online && now.players === 0, `shown only while it holds: ${story}`);
+      assert.ok(falls.includes(now.emptySince), `shown since a fall: ${story}`);
+      assert.ok(!stops.some((stop) => stop > readings.findLast((reading) => reading.t < now.emptySince).t && stop < now.emptySince), `nothing announced it: ${story}`);
+    }
+    seen.stories.add(story);
+    seen.spells += spells.length;
+    seen.falls += falls.length;
+    seen.later += spells.filter((spell) => !falls.includes(spell.from)).length;
+    seen.open += now?.emptySince ? 1 : 0;
   };
-  Array.from({ length: 2000 }, () => Array.from({ length: 70 }, event)).forEach(check);
+  Array.from({ length: 4000 }, () => madeUp(random)).forEach(check);
+  // Without spells in them, the histories would prove nothing.
+  assert.ok(seen.stories.size > 3900, `different histories: ${seen.stories.size}`);
+  assert.ok(seen.spells > 500 && seen.falls > 500 && seen.open > 50 && seen.visited > 20 && seen.later > 20, JSON.stringify({ ...seen, stories: seen.stories.size }));
+  if (process.env.SHOW_SEEN) console.log('SEEN', JSON.stringify({ ...seen, stories: seen.stories.size }));
 });

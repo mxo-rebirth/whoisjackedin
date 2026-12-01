@@ -105,7 +105,7 @@ export function serverCard(server, column) {
   return card;
 }
 
-/** The time, with its day once that is not today. */
+/** With its day once that is not today. */
 const sinceOf = (t) => (new Date(t).toDateString() === new Date(stats.now).toDateString() ? timeFmt : dayTimeFmt).format(t);
 
 /** The note under a card: a doubtful answer, a feed that stopped answering, or the latest details. */
@@ -206,10 +206,10 @@ export function rankList(target, entries, format, full) {
   );
 }
 
-// Spells of being assumed offline are kept this long, so a longer range can only speak for this much of it.
+// Spells are kept this long.
 const ASSUMED_KEPT_DAYS = 90;
 
-/** The measured downtime over the range, and the time assumed offline where there was any. */
+/** The downtime over the range, measured and assumed. */
 function downtimeOf(server) {
   const { answered, onlineChecks } = server.summary;
   const from = Math.max(stats.history.from, stats.now - ASSUMED_KEPT_DAYS * DAY);
