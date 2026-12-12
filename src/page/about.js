@@ -3,7 +3,7 @@ import { serversInView, stats } from './state.js';
 import { fullDateFmt, monthYearFmt } from './format.js';
 import { $, headCell, html, link } from './dom.js';
 import { colorOf, key } from './look.js';
-import { assumedOffline, starButton, statusOf } from './cards.js';
+import { assumedOffline, starButton, statusOf, worldLine } from './cards.js';
 
 export function renderAbout() {
   // One column per server, so the differences read across.
@@ -22,7 +22,7 @@ export function renderAbout() {
     if (!c || c.members === undefined) return '–';
     return `${c.members.toLocaleString()}${c.shared ? ' (shared)' : ''}`;
   };
-  const rows = [['World', 'world'], ['Since', 'since'], ['Who can jack in', 'access'], ['Fighting', 'combat'], ['Fighting other operatives', 'pvp'], ['In short', 'focus'], ['Discord members', discordSize]];
+  const rows = [['World', (server) => server.about.glance.worlds.join(', ')], ['Since', 'since'], ['Who can jack in', 'access'], ['Fighting', 'combat'], ['Fighting other operatives', 'pvp'], ['In short', 'focus'], ['Discord members', discordSize]];
   $('glance-rows').replaceChildren(
     ...rows.map(([label, field]) => {
       const row = html('tr');
@@ -57,8 +57,7 @@ function aboutHead(server) {
   const badge = html('span', 'status');
   badge.append(html('span', `led ${status.led}`), status.counted && !assumedOffline(server.now) ? `${status.text} · ${server.now.players}` : status.text);
   const titles = html('div', 'server-titles');
-  titles.append(badge, html('h3', '', server.name));
-  if (server.about.glance?.world) titles.append(html('div', 'world', `World ${server.about.glance.world}`));
+  titles.append(badge, html('h3', '', server.name), ...worldLine(server, false));
   head.dataset.server = server.id;
   head.append(titles, starButton(server));
   return head;

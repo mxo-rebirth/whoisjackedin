@@ -37,6 +37,13 @@ const outages = [
 await rm(dir, { recursive: true, force: true });
 await mkdir(dir, { recursive: true });
 const state = newState();
+/** As the readers say it: one world by its name, several with their counts. Everyone is on the last one. */
+function worldDetail(server, players) {
+  const worlds = server.about?.glance?.worlds ?? [server.name];
+  if (worlds.length === 1) return { label: 'World', value: worlds[0] };
+  return { label: 'Worlds', value: worlds.map((name, at) => `${name} ${at === worlds.length - 1 ? players : 0}`).join(', ') };
+}
+
 const raw = new Map();
 const hours = new Map();
 for (let t = now - DAYS * DAY; t <= now; t += MINUTE) {
@@ -49,7 +56,7 @@ for (let t = now - DAYS * DAY; t <= now; t += MINUTE) {
     const out = outages.find((o) => o.server === i && t >= o.from && t < o.to);
     if (out?.kind === 'offline') return { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
     if (out) return { ok: false, error: 'timeout' };
-    return { ok: true, online: true, players: value[i], checkedAt: null, details: [{ label: 'World', value: server.about?.glance?.world ?? server.name }] };
+    return { ok: true, online: true, players: value[i], checkedAt: null, details: [worldDetail(server, value[i])] };
   });
   const { rawLine, finished } = applySample(state, t, results);
   if (finished) hours.set(finished.day, finished.hours);

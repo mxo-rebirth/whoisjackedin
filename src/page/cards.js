@@ -76,6 +76,14 @@ function unitOf(known, players, live) {
 
 const agoOrBlank = (t) => (t ? ago(t) : '');
 
+/** The line under a server's name. A narrow card counts its worlds, as the note below it names each one. */
+export function worldLine(server, narrow) {
+  const worlds = server.about?.glance?.worlds ?? [];
+  if (!worlds.length) return [];
+  const names = worlds.length === 1 ? `World ${worlds[0]}` : `Worlds ${worlds.join(', ')}`;
+  return [html('div', 'world', narrow && worlds.length > 1 ? `${worlds.length} worlds` : names)];
+}
+
 export function serverCard(server, column) {
   const card = html('div', 'card server');
   card.style.setProperty('--c', colorOf(server.id));
@@ -87,8 +95,7 @@ export function serverCard(server, column) {
   badge.append(html('span', `led ${status.led}`), status.text);
   head.dataset.server = server.id;
   const titles = html('div', 'server-titles');
-  titles.append(badge, link(server.name, server.site));
-  if (server.about?.glance?.world) titles.append(html('div', 'world', `World ${server.about.glance.world}`));
+  titles.append(badge, link(server.name, server.site), ...worldLine(server, true));
   head.append(titles, starButton(server));
 
   const body = html('div', 'server-body');
@@ -118,8 +125,9 @@ function statusNote(server, now, known) {
   if (!known) return null;
   if (!now.ok) return `No answer since ${timeFmt.format(now.failedAt)}`;
   if (assumedOffline(now)) return `Its status page says online, but everyone left at once at ${sinceOf(now.emptySince)} and nobody has stayed since.`;
-  // The world is already under the name.
-  const parts = (now.details ?? []).filter((detail) => detail.label !== 'World' || !server.about?.glance?.world).map((detail) => `${detail.label}: ${detail.value}`);
+  // One world is already under the name.
+  const named = server.about?.glance?.worlds?.length === 1;
+  const parts = (now.details ?? []).filter((detail) => detail.label !== 'World' || !named).map((detail) => `${detail.label}: ${detail.value}`);
   parts.push(`checked ${timeFmt.format(now.checkedAt ? new Date(now.checkedAt) : now.at)}`);
   return parts.join(' · ');
 }
