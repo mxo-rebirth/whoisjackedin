@@ -185,6 +185,19 @@ test('an open spell on the page ends where the readings end', async () => {
   assert.deepEqual([open[0], open[2]], [1, true], 'a short gap');
 });
 
+test('a world that says it is down explains an empty server', () => {
+  const worlds = (phosphor) => ({ servers: [{ name: 'Reality', status: 1, numPlayers: 0 }, { name: 'Phosphor', ...phosphor }] });
+  const read = (phosphor) => ({ ok: true, ...SERVERS.find((server) => server.id === 'mxoemu').read(worlds(phosphor)) });
+  const [full, empty, worldDown] = [read({ status: 1, numPlayers: 7 }), read({ status: 1, numPlayers: 0 }), read({ status: 0 })];
+  assert.ok(run([full, ...many(11, empty)]).now.emptySince, 'both up and nobody on is still assumed');
+  assert.equal(run([full, ...many(12, worldDown)]).now.emptySince, null);
+  assert.equal(run([full, empty, ...many(12, worldDown)]).now.emptySince, null, 'said a moment late');
+  assert.equal(run([full, ...many(3, worldDown), ...many(30, empty)]).now.emptySince, null, 'back up, nobody on yet');
+  const lasted = run([full, ...many(12, empty), worldDown]);
+  assert.equal(statusOf(lasted.now).text, 'ONLINE', 'it ends a spell that had lasted');
+  assert.deepEqual(lasted.all.assumed, [{ from: at(1), to: at(12) }]);
+});
+
 test('the mark goes when someone stays or the server says it is down', () => {
   assert.equal(latestAfter([up(7), ...zeros(12), ...ones(11), up(0)]).emptySince, null);
   const stopped = [up(7), ...zeros(12), ...Array.from({ length: 16 }, () => down)];
