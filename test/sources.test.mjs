@@ -38,6 +38,12 @@ test('MxOEmu: worlds and districts are added up', () => {
   const off = server('mxoemu').read({ servers: [{ name: 'Reality', status: 0, numPlayers: 7 }] });
   assert.deepEqual([off.online, off.players], [false, 0]);
   fails('mxoemu', { servers: [] });
+  const two = server('mxoemu').read({ servers: [{ name: 'Reality', status: 1, numPlayers: 0 }, { name: 'Phosphor', status: 1, numPlayers: 3 }] });
+  assert.deepEqual([two.online, two.players], [true, 3]);
+  assert.deepEqual(two.details, [{ label: 'Worlds', value: 'Reality 0, Phosphor 3' }]);
+  const one = server('mxoemu').read({ servers: [{ name: 'Reality', status: 0, numPlayers: 9 }, { name: 'Phosphor', status: 1, numPlayers: 2 }] });
+  assert.deepEqual([one.online, one.players], [true, 2]);
+  assert.deepEqual(one.details, [{ label: 'Worlds', value: 'Reality down, Phosphor 2' }]);
 });
 
 test('openMXO: only the state and the length of the list are read', () => {
