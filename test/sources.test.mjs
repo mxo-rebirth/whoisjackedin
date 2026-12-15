@@ -49,9 +49,11 @@ test('MxOEmu: worlds and districts are added up', () => {
   assert.deepEqual([two.partlyDown, one.partlyDown, off.partlyDown], [undefined, true, undefined], 'only while another world is up');
 });
 
-test('MxOEmu: the worlds keep their order when the feed lists them the other way round', () => {
-  const r = server('mxoemu').read({ servers: [{ id: 2, name: 'Phosphor', status: 1, numPlayers: 2 }, { id: 1, name: 'Reality', status: 1, numPlayers: 0 }] });
-  assert.equal(r.details[0].value, 'Reality 0, Phosphor 2');
+test('MxOEmu: the worlds keep their order whatever order the feed lists them in', () => {
+  const value = (...servers) => server('mxoemu').read({ servers }).details[0].value;
+  const [reality, phosphor, neon] = ['Reality', 'Phosphor', 'Neon'].map((name) => ({ name, status: 1, numPlayers: name.length }));
+  assert.equal(value(phosphor, reality), 'Reality 7, Phosphor 8');
+  assert.equal(value(neon, phosphor, reality), 'Reality 7, Phosphor 8, Neon 4', 'a world it does not know yet comes last');
 });
 
 test('MxOEmu: a world that is up without a count is refused, as a missing count is not zero', () => {

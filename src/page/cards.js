@@ -76,7 +76,7 @@ function unitOf(known, players, live) {
 
 const agoOrBlank = (t) => (t ? ago(t) : '');
 
-/** The line under a server's name. A narrow card counts its worlds, as the note below it names each one. */
+/** The line under a server's name. A narrow card counts its worlds, as a row further down names each one. */
 export function worldLine(server, narrow) {
   const worlds = server.about?.glance?.worlds ?? [];
   if (!worlds.length) return [];
@@ -115,7 +115,7 @@ export function serverCard(server, column) {
 /** With its day once that is not today. */
 const sinceOf = (t) => (new Date(t).toDateString() === new Date(stats.now).toDateString() ? timeFmt : dayTimeFmt).format(t);
 
-/** The notes under a card: a doubtful answer, a feed that stopped answering, or the latest details, then when it was checked. */
+/** The notes under a card. The time of the reading has a line of its own, as a separator before it read as a sign. */
 function statusNote(server, now, known) {
   if (now?.unsure) {
     const since = now.unsureSince ? ` since ${timeFmt.format(now.unsureSince)}` : '';
@@ -133,19 +133,21 @@ function statusNote(server, now, known) {
   return [...(parts.length ? [parts.join(' · ')] : []), checked];
 }
 
-/** Each world's players, in the look of the peaks above. Only while the server answers. */
+/** A bold number with what it counts, as in the rows of peaks and worlds. */
+function tally(value, label) {
+  const item = html('span');
+  item.append(html('strong', '', String(value)), ` ${label}`);
+  return item;
+}
+
+/** The worlds have a row of their own, as their counts wrapped badly inside the note. */
 function worldsOf(now) {
-  const worlds = now?.ok && !now.unsure ? now.details?.find((detail) => Array.isArray(detail.worlds))?.worlds : null;
+  // No row while the counts are doubted, missing or not believed, as the note then says why.
+  const trusted = Boolean(now?.ok && !now.unsure && !assumedOffline(now));
+  const worlds = trusted ? now.details?.find((detail) => Array.isArray(detail.worlds))?.worlds : null;
   if (!worlds) return [];
-  const row = html('div', 'peaks worlds');
-  row.append(
-    ...worlds.map((world) => {
-      const item = html('span');
-      if (world.players === null) item.append(`${world.name} down`);
-      else item.append(html('strong', '', String(world.players)), ` ${world.name}`);
-      return item;
-    }),
-  );
+  const row = html('div', 'peaks');
+  row.append(...worlds.map((world) => (world.players === null ? html('span', '', `${world.name} down`) : tally(world.players, world.name))));
   return [row];
 }
 
@@ -155,13 +157,7 @@ function peaksOf(server) {
   const recordAt = server.allTime?.recordAt;
   const when = recordAt ? `, ${ago(recordAt)}` : '';
   const known = [[server.allTime?.peak24, '24-hour peak'], [server.allTime?.recordPeak, `all-time peak${when}`]].filter(([value]) => value != null);
-  peaks.append(
-    ...known.map(([value, label]) => {
-      const item = html('span');
-      item.append(html('strong', '', String(value)), ` ${label}`);
-      return item;
-    }),
-  );
+  peaks.append(...known.map(([value, label]) => tally(value, label)));
   return peaks;
 }
 
