@@ -145,10 +145,13 @@ function worldsOf(now) {
   // No row while the counts are doubted, missing or not believed, as the note then says why.
   const trusted = Boolean(now?.ok && !now.unsure && !assumedOffline(now));
   const worlds = trusted ? now.details?.find((detail) => Array.isArray(detail.worlds))?.worlds : null;
-  if (!worlds) return [];
+  if (!worlds?.length) return [];
   const row = html('div', 'peaks');
   row.append(...worlds.map((world) => (world.players === null ? html('span', '', `${world.name} down`) : tally(world.players, world.name))));
-  return [row];
+  // Framed and labelled, as bare names beside the peaks did not read as worlds.
+  const frame = html('fieldset', 'worlds');
+  frame.append(html('legend', '', 'Worlds'), row);
+  return [frame];
 }
 
 /** The 24-hour and all-time peaks, where known. */
