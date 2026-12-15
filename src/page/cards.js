@@ -142,7 +142,7 @@ function worldsOf(now) {
     ...worlds.map((world) => {
       const item = html('span');
       if (world.players === null) item.append(`${world.name} down`);
-      else item.append(html('strong', '', String(world.players)), ` on ${world.name}`);
+      else item.append(html('strong', '', String(world.players)), ` ${world.name}`);
       return item;
     }),
   );
