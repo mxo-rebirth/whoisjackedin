@@ -107,29 +107,46 @@ export function serverCard(server, column) {
   body.append(count);
   if (stats.storage && stats.history.points.length > 1) body.append(sparkline(server, column));
 
-  const lines = [statusNote(server, now, known)].filter(Boolean);
-  card.append(head, body, peaksOf(server), ...lines.map((line) => html('div', 'note', line)));
+  const lines = statusNote(server, now, known);
+  card.append(head, body, peaksOf(server), ...worldsOf(now), ...lines.map((line) => html('div', 'note', line)));
   return card;
 }
 
 /** With its day once that is not today. */
 const sinceOf = (t) => (new Date(t).toDateString() === new Date(stats.now).toDateString() ? timeFmt : dayTimeFmt).format(t);
 
-/** The note under a card: a doubtful answer, a feed that stopped answering, or the latest details. */
+/** The notes under a card: a doubtful answer, a feed that stopped answering, or the latest details, then when it was checked. */
 function statusNote(server, now, known) {
   if (now?.unsure) {
     const since = now.unsureSince ? ` since ${timeFmt.format(now.unsureSince)}` : '';
     const detail = now.unsureDetail ? ` ("${now.unsureDetail}")` : '';
-    return `Odd answer${since}${detail}. Showing the last count while it is checked.`;
+    return [`Odd answer${since}${detail}. Showing the last count while it is checked.`];
   }
-  if (!known) return null;
-  if (!now.ok) return `No answer since ${timeFmt.format(now.failedAt)}`;
-  if (assumedOffline(now)) return `Its status page says online, but everyone left at once at ${sinceOf(now.emptySince)} and nobody has stayed since.`;
-  // One world is already under the name.
+  if (!known) return [];
+  if (!now.ok) return [`No answer since ${timeFmt.format(now.failedAt)}`];
+  if (assumedOffline(now)) return [`Its status page says online, but everyone left at once at ${sinceOf(now.emptySince)} and nobody has stayed since.`];
+  // One world is already under the name, and several have their own row.
   const named = server.about?.glance?.worlds?.length === 1;
-  const parts = (now.details ?? []).filter((detail) => detail.label !== 'World' || !named).map((detail) => `${detail.label}: ${detail.value}`);
-  parts.push(`checked ${timeFmt.format(now.checkedAt ? new Date(now.checkedAt) : now.at)}`);
-  return parts.join(' · ');
+  const shown = (detail) => !detail.worlds && (detail.label !== 'World' || !named);
+  const parts = (now.details ?? []).filter(shown).map((detail) => `${detail.label}: ${detail.value}`);
+  const checked = `checked ${timeFmt.format(now.checkedAt ? new Date(now.checkedAt) : now.at)}`;
+  return [...(parts.length ? [parts.join(' · ')] : []), checked];
+}
+
+/** Each world's players, in the look of the peaks above. Only while the server answers. */
+function worldsOf(now) {
+  const worlds = now?.ok && !now.unsure ? now.details?.find((detail) => Array.isArray(detail.worlds))?.worlds : null;
+  if (!worlds) return [];
+  const row = html('div', 'peaks worlds');
+  row.append(
+    ...worlds.map((world) => {
+      const item = html('span');
+      if (world.players === null) item.append(`${world.name} down`);
+      else item.append(html('strong', '', String(world.players)), ` on ${world.name}`);
+      return item;
+    }),
+  );
+  return [row];
 }
 
 /** The 24-hour and all-time peaks, where known. */

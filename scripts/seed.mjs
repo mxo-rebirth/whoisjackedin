@@ -41,7 +41,8 @@ const state = newState();
 function worldDetail(server, players) {
   const worlds = server.about?.glance?.worlds ?? [server.name];
   if (worlds.length === 1) return { label: 'World', value: worlds[0] };
-  return { label: 'Worlds', value: worlds.map((name, at) => `${name} ${at === worlds.length - 1 ? players : 0}`).join(', ') };
+  const each = worlds.map((name, at) => ({ name, players: at === worlds.length - 1 ? players : 0 }));
+  return { label: 'Worlds', value: each.map((world) => `${world.name} ${world.players}`).join(', '), worlds: each };
 }
 
 const raw = new Map();

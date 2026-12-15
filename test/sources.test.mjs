@@ -15,7 +15,7 @@ test('every server has a unique id and one-letter code', () => {
 test('Rejacked', () => {
   const r = server('rejacked').read({ status: { online: true, playersOnline: 5, checkedAt: '2026-11-18T10:00:00Z' }, launcher: { latestVersion: '0.5.0' } }, Date.parse('2026-11-18T10:01:00Z'));
   assert.deepEqual([r.online, r.players, r.checkedAt], [true, 5, '2026-11-18T10:00:00Z']);
-  assert.deepEqual(r.details.map((d) => d.label), ['World', 'Launcher']);
+  assert.deepEqual(r.details, [{ label: 'World', value: 'Recursion' }], 'its launcher version is left out');
   fails('rejacked', {});
   fails('rejacked', { status: { online: true, playersOnline: -1 } });
   // When the server is down the count is null.
@@ -40,11 +40,18 @@ test('MxOEmu: worlds and districts are added up', () => {
   fails('mxoemu', { servers: [] });
   const two = server('mxoemu').read({ servers: [{ name: 'Reality', status: 1, numPlayers: 0 }, { name: 'Phosphor', status: 1, numPlayers: 3 }] });
   assert.deepEqual([two.online, two.players], [true, 3]);
-  assert.deepEqual(two.details, [{ label: 'Worlds', value: 'Reality 0, Phosphor 3' }]);
+  const reality = { name: 'Reality', players: 0 };
+  assert.deepEqual(two.details, [{ label: 'Worlds', value: 'Reality 0, Phosphor 3', worlds: [reality, { name: 'Phosphor', players: 3 }] }]);
   const one = server('mxoemu').read({ servers: [{ name: 'Reality', status: 0, numPlayers: 9 }, { name: 'Phosphor', status: 1, numPlayers: 2 }] });
   assert.deepEqual([one.online, one.players], [true, 2]);
-  assert.deepEqual(one.details, [{ label: 'Worlds', value: 'Reality down, Phosphor 2' }]);
+  assert.deepEqual(one.details[0].value, 'Reality down, Phosphor 2');
+  assert.deepEqual(one.details[0].worlds[0], { name: 'Reality', players: null });
   assert.deepEqual([two.partlyDown, one.partlyDown, off.partlyDown], [undefined, true, undefined], 'only while another world is up');
+});
+
+test('MxOEmu: the worlds keep their order when the feed lists them the other way round', () => {
+  const r = server('mxoemu').read({ servers: [{ id: 2, name: 'Phosphor', status: 1, numPlayers: 2 }, { id: 1, name: 'Reality', status: 1, numPlayers: 0 }] });
+  assert.equal(r.details[0].value, 'Reality 0, Phosphor 2');
 });
 
 test('MxOEmu: a world that is up without a count is refused, as a missing count is not zero', () => {
