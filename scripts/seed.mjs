@@ -37,12 +37,23 @@ const outages = [
 await rm(dir, { recursive: true, force: true });
 await mkdir(dir, { recursive: true });
 const state = newState();
-/** As the readers say it: one world by its name, several with their counts. Everyone is on the last one. */
+/** A server's players by world: everyone is on the last one. */
+const byWorld = (worlds, players) => worlds.map((_, at) => (at === worlds.length - 1 ? players : 0));
+
+/** As the readers say it: one world by its name, several with their counts. */
 function worldDetail(server, players) {
   const worlds = server.about?.glance?.worlds ?? [server.name];
   if (worlds.length === 1) return { label: 'World', value: worlds[0] };
-  const each = worlds.map((name, at) => ({ name, players: at === worlds.length - 1 ? players : 0 }));
+  const counts = byWorld(worlds, players);
+  const each = worlds.map((name, at) => ({ name, players: counts[at] }));
   return { label: 'Worlds', value: each.map((world) => `${world.name} ${world.players}`).join(', '), worlds: each };
+}
+
+/** The worlds a server saves one by one, in step with the note. */
+function savedWorlds(server, online, players) {
+  const worlds = server.worlds ?? [];
+  const counts = byWorld(worlds, players);
+  return worlds.map(({ code }, at) => ({ code, online, players: counts[at] }));
 }
 
 const raw = new Map();
@@ -55,9 +66,9 @@ for (let t = now - DAYS * DAY; t <= now; t += MINUTE) {
     if (random() < 0.08) value[i] += Math.sign(want - value[i]) || (random() < 0.5 ? -1 : 1);
     value[i] = Math.max(0, value[i]);
     const out = outages.find((o) => o.server === i && t >= o.from && t < o.to);
-    if (out?.kind === 'offline') return { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }] };
+    if (out?.kind === 'offline') return { ok: true, online: false, players: 0, checkedAt: null, details: [{ label: 'Status', value: 'maintenance' }], worlds: savedWorlds(server, false, 0) };
     if (out) return { ok: false, error: 'timeout' };
-    return { ok: true, online: true, players: value[i], checkedAt: null, details: [worldDetail(server, value[i])] };
+    return { ok: true, online: true, players: value[i], checkedAt: null, details: [worldDetail(server, value[i])], worlds: savedWorlds(server, true, value[i]) };
   });
   const { rawLine, finished } = applySample(state, t, results);
   if (finished) hours.set(finished.day, finished.hours);
