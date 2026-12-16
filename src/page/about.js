@@ -5,6 +5,12 @@ import { $, headCell, html, link } from './dom.js';
 import { colorOf, key } from './look.js';
 import { assumedOffline, starButton, statusOf, worldLine } from './cards.js';
 
+/** Marks live numbers as not to be quoted, as a search engine keeps its copy of the page for days. */
+function notQuoted(node) {
+  node.dataset.nosnippet = '';
+  return node;
+}
+
 export function renderAbout() {
   // One column per server, so the differences read across.
   const described = serversInView().filter((server) => server.about?.glance);
@@ -20,7 +26,7 @@ export function renderAbout() {
   const discordSize = (server) => {
     const c = server.community;
     if (!c || c.members === undefined) return '–';
-    return `${c.members.toLocaleString()}${c.shared ? ' (shared)' : ''}`;
+    return notQuoted(html('span', '', `${c.members.toLocaleString()}${c.shared ? ' (shared)' : ''}`));
   };
   const rows = [['World', (server) => server.about.glance.worlds.join(', ')], ['Since', 'since'], ['Who can jack in', 'access'], ['Fighting', 'combat'], ['Fighting other operatives', 'pvp'], ['In short', 'focus'], ['Discord members', discordSize]];
   $('glance-rows').replaceChildren(
@@ -28,7 +34,14 @@ export function renderAbout() {
       const row = html('tr');
       const th = html('th', '', label);
       th.scope = 'row';
-      row.append(th, ...described.map((server) => html('td', '', typeof field === 'function' ? field(server) : server.about.glance[field])));
+      row.append(
+        th,
+        ...described.map((server) => {
+          const cell = html('td');
+          cell.append(typeof field === 'function' ? field(server) : server.about.glance[field]);
+          return cell;
+        }),
+      );
       return row;
     }),
   );
@@ -54,7 +67,7 @@ function aboutCard(server) {
 function aboutHead(server) {
   const head = html('div', 'server-head');
   const status = statusOf(server.now);
-  const badge = html('span', 'status');
+  const badge = notQuoted(html('span', 'status'));
   badge.append(html('span', `led ${status.led}`), status.counted && !assumedOffline(server.now) ? `${status.text} · ${server.now.players}` : status.text);
   const titles = html('div', 'server-titles');
   titles.append(badge, html('h3', '', server.name), ...worldLine(server, false));
@@ -95,7 +108,7 @@ function communityOf(community) {
   const counts = community.members === undefined ? [] : [[community.members, 'members'], [community.online ?? 0, 'online now']];
   holder.append(
     ...counts.map(([value, label]) => {
-      const stat = html('span');
+      const stat = notQuoted(html('span'));
       stat.append(html('strong', '', value.toLocaleString()), ` ${label}`);
       return stat;
     }),

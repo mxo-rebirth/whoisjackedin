@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderPage } from '../lib/page.js';
 
-const template = '<meta name="description" content="x"><b id="total-now">–</b><b id="total-peak24">–</b><b id="total-record">–</b><i id="total-note">&nbsp;</i><script type="application/json" id="boot">null</script>';
+const template = '<meta name="description" content="x"><meta property="og:description" content="y"><b id="total-now">–</b><b id="total-peak24">–</b><b id="total-record">–</b><i id="total-note">&nbsp;</i><script type="application/json" id="boot">null</script>';
 const server = (name, now) => ({ name, now });
 const stats = {
   total: { peak24: 3, recordPeak: 20 },
@@ -18,9 +18,15 @@ test('the totals count only servers with a trusted answer', () => {
   assert.match(page, /id="total-note">2 of 3 servers online</);
 });
 
+test('the search description carries no numbers, as a search engine shows its copy for days', () => {
+  const page = renderPage(template, stats);
+  assert.match(page, /<meta name="description" content="x">/);
+  assert.match(page, /<meta property="og:description" content="5 players online now: A 4, /, 'the link preview does, as it is made when shared');
+});
+
 test('a server assumed offline is named as that, not as online with nobody on', () => {
   const page = renderPage(template, { ...stats, servers: [stats.servers[0], server('B', { ok: true, online: true, players: 0, emptySince: 5 })] });
-  assert.match(page, /content="4 players online now: A 4, B assumed offline\./);
+  assert.match(page, /og:description" content="4 players online now: A 4, B assumed offline\./);
   assert.match(page, /id="total-note">1 of 2 servers online, 1 assumed offline</);
 });
 
@@ -33,5 +39,5 @@ test('nothing in the data can close the script tag it is handed over in', () => 
   const page = renderPage(template, stats);
   assert.ok(!page.includes('B</script>'));
   assert.match(page, /B\\u003c\/script>/);
-  assert.match(page, /content="5 players online now: A 4, B&lt;\/script&gt; 1, C offline\./);
+  assert.match(page, /og:description" content="5 players online now: A 4, B&lt;\/script&gt; 1, C offline\./);
 });

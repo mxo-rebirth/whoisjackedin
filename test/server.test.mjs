@@ -44,6 +44,16 @@ only('the page comes with its numbers and the security headers from the settings
   assert.match(page, /github\.com\/mxo-rebirth\/mxo-apple-silicon"/, 'the macOS guide link is there');
 });
 
+only('a search engine gets no live numbers to quote, and a link preview gets them', async () => {
+  const page = await (await get('/')).text();
+  const tag = (mark) => page.match(new RegExp(`<[a-z]+ [^>]*${mark}[^>]*>`))?.[0] ?? '';
+  assert.match(tag('name="description"'), /content="[^"0-9]+"/, 'the search description is the fixed text');
+  assert.match(tag('property="og:description"'), /content="\d+ players? online now: /);
+  for (const block of ['id="updated"', 'id="banner"', 'class="card hero"', 'id="server-cards"', 'id="history-off"', 'id="recorded"']) {
+    assert.match(tag(block), / data-nosnippet/, `${block} is marked as not to be quoted`);
+  }
+});
+
 only('the private link, its cookie, and switching it off', async () => {
   const linked = await get('/HL-0000-0000-0000-0000-0000');
   assert.match(await linked.text(), /api\/model\?f=cast\.js&k=HL-0000-0000-0000-0000-0000/);
