@@ -545,16 +545,17 @@
         <button type="button" data-range="all">All</button>
       </div>
       <div class="toolbar-side">
-        <span class="note" id="updated" aria-live="polite">Jacking in…</span>
+        <span class="note" id="updated" aria-live="polite" data-nosnippet>Jacking in…</span>
         <button type="button" class="pill" id="accent-switch">Blue</button>
         <button type="button" class="pill" id="theme-switch">Light mode</button>
       </div>
     </div>
   </header>
 
-  <div class="card banner" id="banner" role="alert" hidden></div>
+  <!-- data-nosnippet: a search engine keeps its copy for days, so it may not quote what changes by the minute -->
+  <div class="card banner" id="banner" role="alert" hidden data-nosnippet></div>
 
-  <section class="card hero" aria-label="Right now, all servers together">
+  <section class="card hero" aria-label="Right now, all servers together" data-nosnippet>
     <div class="hero-stats">
       <div class="stat">
         <div class="hero-value" id="total-now">–</div>
@@ -579,11 +580,11 @@
     </div>
   </section>
 
-  <section class="servers" id="server-cards" aria-label="Servers"></section>
+  <section class="servers" id="server-cards" aria-label="Servers" data-nosnippet></section>
 
-  <div class="card banner" id="history-off" hidden>History is off because this page has no storage connected yet. The numbers above are live.</div>
+  <div class="card banner" id="history-off" hidden data-nosnippet>History is off because this page has no storage connected yet. The numbers above are live.</div>
 
-  <div id="recorded">
+  <div id="recorded" data-nosnippet>
     <h2><span class="title">Ranking</span> <span class="note" id="rank-sub"></span></h2>
     <div class="scoped rank-grid">
       <section class="card">
