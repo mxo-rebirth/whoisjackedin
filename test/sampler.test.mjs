@@ -1,15 +1,12 @@
 // The sampler's rules: when a streak of bad answers becomes an outage, what is counted, and the records.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { down, MINUTE, roundOf, silent, up, useTempStore } from './support.mjs';
+import { down, MINUTE, roundOf, saveReadings, silent, up, useTempStore } from './support.mjs';
 
 await useTempStore('sampler');
 const { applySample, newState } = await import('../lib/sampler.js');
-const { STATE_KEY, rawKey } = await import('../lib/keys.js');
 const { buildStats } = await import('../lib/stats.js');
-const { dayOf } = await import('../lib/time.js');
 const { SERVERS } = await import('../lib/sources.js');
-const { write } = await import('../lib/store.js');
 
 const round = roundOf(SERVERS);
 const first = SERVERS[0];
@@ -54,17 +51,12 @@ test('records: the most on one server, and on all servers together', () => {
   assert.equal(state.total.recordPeak, 9 + (SERVERS.length - 1));
 });
 
-test('the chart breaks inside a confirmed outage instead of showing the stand-in count', async () => {
-  // Ends now, so the page does not go and take a live sample.
-  const start = Math.floor((Date.now() - 59 * MINUTE) / MINUTE) * MINUTE; // all inside the last hour
+test('the chart breaks inside a confirmed outage instead of showing the stand-in count', async (t) => {
   const answers = [...Array.from({ length: 20 }, () => up(4)), ...Array.from({ length: 20 }, () => silent), ...Array.from({ length: 20 }, () => up(4))];
-  const { state, lines } = run(answers, start);
-  const byDay = new Map();
-  lines.forEach((line) => {
-    const day = dayOf(Number(line.split(';')[0]) * 1000);
-    byDay.set(day, (byDay.get(day) ?? '') + line);
-  });
-  await write([...[...byDay].map(([day, text]) => ({ set: [rawKey(day), text] })), { set: [STATE_KEY, JSON.stringify(state)] }]);
+  const { state, lines, start } = run(answers);
+  await saveReadings(state, lines);
+  // The clock stands at the last reading, so the page takes no live sample.
+  t.mock.timers.enable({ apis: ['Date'], now: start + (answers.length - 1) * MINUTE });
 
   const stats = await buildStats('1h', 0);
   const mine = stats.servers.findIndex((s) => s.id === first.id);
