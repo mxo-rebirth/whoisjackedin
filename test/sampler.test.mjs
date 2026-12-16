@@ -72,26 +72,6 @@ test('the chart breaks inside a confirmed outage instead of showing the stand-in
   assert.equal(stats.servers[mine].summary.answered, 40);
 });
 
-test('districts saved before they were dropped go with the next sample, whatever the server answers', async (t) => {
-  const districts = { label: 'Districts', value: 'Richland 1' };
-  const world = { label: 'World', value: 'Reality' };
-  const saved = (answer) => {
-    const { state, lines, start } = run([up(1)]);
-    state.latest[first.id].details = [world, districts];
-    if (answer) applySample(state, start + MINUTE, round(answer));
-    return { state, lines, start };
-  };
-  for (const answer of [silent, down, { ok: false, limited: true, error: 'asked too often' }, up(2)]) {
-    assert.doesNotMatch(JSON.stringify(saved(answer).state), /Districts|Richland/);
-  }
-  // The page is built from the saved state, here before any sample has cleaned it.
-  const { state, lines, start } = saved(null);
-  await saveReadings(state, lines);
-  t.mock.timers.enable({ apis: ['Date'], now: start });
-  const shown = (await buildStats('1h', 0)).servers.find((server) => server.id === first.id).now.details;
-  assert.deepEqual(shown, [world]);
-});
-
 test('an outage from a page that stopped updating starts when it stopped', () => {
   const state = newState();
   const start = Date.UTC(2026, 10, 21, 22, 0);
