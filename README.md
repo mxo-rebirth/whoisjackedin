@@ -9,7 +9,7 @@ Live player counts for The Matrix Online community servers: MxO Rejacked, MxO Re
 
 To play on a Mac, see [mxo-apple-silicon](https://github.com/mxo-rebirth/mxo-apple-silicon).
 
-![The site in dark mode: 17 players online across four servers, the 24-hour and all-time peaks, and a card per server with its players and peaks](docs/screenshot.jpg)
+![The site in dark mode: 21 players online across four servers, the 24-hour and all-time peaks, and a card per server with its players and peaks](docs/screenshot.jpg)
 
 Players online now, per server and together.
 
