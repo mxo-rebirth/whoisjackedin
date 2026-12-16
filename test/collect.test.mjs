@@ -6,10 +6,6 @@ import { test } from 'node:test';
 import { roundOf, up, useTempStore } from './support.mjs';
 
 const dir = await useTempStore('collect');
-// No feed is reached from the tests: every one fails at once, as if offline.
-globalThis.fetch = async () => {
-  throw new Error('offline in tests');
-};
 const { SAMPLE_MS, SILENCE_MS, applySample, collect, newState } = await import('../lib/sampler.js');
 const { STATE_KEY } = await import('../lib/keys.js');
 const { daysOf } = await import('../lib/stats.js');
