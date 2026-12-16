@@ -42,10 +42,11 @@ test('MxO Revived: anything but "live" is maintenance, with nobody on', () => {
   fails('revived', {});
 });
 
-test('MxOEmu: worlds and districts are added up', () => {
+test('MxOEmu: worlds are added up, and where players are inside a world is not read', () => {
   const r = server('mxoemu').read({ servers: [{ name: 'Reality', status: 1, numPlayers: 3, districts: { Richland: 2, Downtown: 1 } }] });
   assert.deepEqual([r.online, r.players], [true, 3]);
-  assert.deepEqual(r.details, [{ label: 'World', value: 'Reality' }, { label: 'Districts', value: 'Richland 2, Downtown 1' }]);
+  assert.deepEqual(r.details, [{ label: 'World', value: 'Reality' }]);
+  assert.doesNotMatch(JSON.stringify(r), /Richland|Downtown|district/i, 'nothing of the districts is in the answer');
   const off = server('mxoemu').read({ servers: [{ name: 'Reality', status: 0, numPlayers: 7 }] });
   assert.deepEqual([off.online, off.players], [false, 0]);
   fails('mxoemu', { servers: [] });
