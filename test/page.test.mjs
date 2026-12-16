@@ -1,7 +1,9 @@
 // The page is sent with the current numbers already written in.
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { renderPage } from '../lib/page.js';
+import { SERVERS } from '../lib/sources.js';
 
 const template = '<meta name="description" content="x"><meta property="og:description" content="y"><b id="total-now">–</b><b id="total-peak24">–</b><b id="total-record">–</b><i id="total-note">&nbsp;</i><script type="application/json" id="boot">null</script>';
 const server = (name, now) => ({ name, now });
@@ -22,6 +24,18 @@ test('the search description carries no numbers, as a search engine shows its co
   const page = renderPage(template, stats);
   assert.match(page, /<meta name="description" content="x">/);
   assert.match(page, /<meta property="og:description" content="5 players online now: A 4, /, 'the link preview does, as it is made when shared');
+});
+
+test('the descriptions written by hand name every server', async () => {
+  const source = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
+  const texts = {
+    'the search description': source.match(/<meta name="description" content="([^"]*)"/)?.[1],
+    'the link preview without numbers': source.match(/<meta property="og:description" content="([^"]*)"/)?.[1],
+    'the site data for search engines': JSON.parse(source.match(/<script type="application\/ld\+json">(.*?)<\/script>/)?.[1] ?? '{}').description,
+  };
+  for (const [where, text] of Object.entries(texts)) {
+    for (const { name } of SERVERS) assert.ok(text?.includes(name), `${name} is missing in ${where}`);
+  }
 });
 
 test('a server assumed offline is named as that, not as online with nobody on', () => {
