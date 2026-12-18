@@ -1,7 +1,7 @@
 // Each server's status feed is read into the same shape: online, players, checkedAt, details.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SERVERS, readAll } from '../lib/sources.js';
+import { FEED_MAX_BYTES, SERVERS, readAll } from '../lib/sources.js';
 
 const server = (id) => SERVERS.find((s) => s.id === id);
 const fails = (id, feed) => assert.throws(() => server(id).read(feed));
@@ -145,4 +145,55 @@ test('what a stale status page cannot distort is kept', () => {
   // Without a zone or a time there is nothing to judge.
   assert.equal(server('revived').read({ status: 'live', onlinePlayers: 3, checkedAt: '2026-11-21T22:00:00' }, later).players, 3);
   assert.equal(server('revived').read({ status: 'live', onlinePlayers: 3 }, later).players, 3);
+});
+
+/**
+ * Answers every feed with these pieces, handed over one at a time as they are asked for. No size is stated unless
+ * `headers` does. Tells how many pieces of each answer were taken, and whether the rest was let go.
+ */
+function inPieces(t, pieces, headers = {}) {
+  const taken = [];
+  t.mock.method(globalThis, 'fetch', async () => {
+    const answer = { pieces: 0, letGo: false };
+    taken.push(answer);
+    const body = new ReadableStream({
+      pull(controller) {
+        if (answer.pieces < pieces.length) controller.enqueue(pieces[answer.pieces]);
+        else controller.close();
+        answer.pieces += 1;
+      },
+      cancel() {
+        answer.letGo = true;
+      },
+    });
+    return new Response(body, { headers });
+  });
+  return taken;
+}
+
+const TOO_LARGE = SERVERS.map(() => ({ ok: false, error: 'the feed is too large' }));
+// A stream keeps one piece ready before anyone asks for it.
+const READY = 1;
+
+test('a feed that keeps sending is given up on once it has sent too much, and the rest is not read', async (t) => {
+  const quarter = new Uint8Array(FEED_MAX_BYTES / 4);
+  const taken = inPieces(t, Array.from({ length: 40 }, () => quarter));
+  assert.deepEqual(await readAll(), TOO_LARGE);
+  // Four pieces fit and the fifth is one too many.
+  assert.ok(taken.every((answer) => answer.letGo && answer.pieces <= 5 + READY), JSON.stringify(taken));
+});
+
+test('a feed that states too large a size is not read at all', async (t) => {
+  const taken = inPieces(t, [new Uint8Array(8)], { 'content-length': String(FEED_MAX_BYTES + 1) });
+  assert.deepEqual(await readAll(), TOO_LARGE);
+  assert.ok(taken.every((answer) => answer.pieces <= READY), JSON.stringify(taken));
+});
+
+test('a feed that arrives in pieces is read whole, also where a piece ends inside a character', async (t) => {
+  const bytes = new TextEncoder().encode(JSON.stringify({ status: 'pausé', onlinePlayers: 0 }));
+  const insideTheE = bytes.indexOf(0xc3) + 1; // é is the bytes c3 a9
+  inPieces(t, [bytes.slice(0, insideTheE), bytes.slice(insideTheE)]);
+  const answers = await readAll();
+  // Every feed gets this answer. MxO Revived's reader takes it and shows its status as it came.
+  assert.deepEqual(answers[SERVERS.indexOf(server('revived'))].details[0], { label: 'Status', value: 'pausé' });
 });
