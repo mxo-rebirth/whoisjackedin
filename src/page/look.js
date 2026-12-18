@@ -130,9 +130,9 @@ export function tipBox(when, what, rows, notes = []) {
 /**
  * The hover box every chart uses. `values` has one entry per server: a number, null for no data, or
  * undefined to leave the server out. `peaks`, in the same order, adds the most seen at once where higher. `together` adds a sum row, which only suits averages: peaks
- * happen at different moments, so they cannot be added up.
+ * happen at different moments, so they cannot be added up. `mostTogether` is the most on all servers at once, where known.
  */
-export function serversTip(when, what, values, { together = false, notes = [], peaks = [] } = {}) {
+export function serversTip(when, what, values, { together = false, notes = [], peaks = [], mostTogether = null } = {}) {
   let sum = 0;
   let exact = 0;
   let known = 0;
@@ -150,7 +150,7 @@ export function serversTip(when, what, values, { together = false, notes = [], p
       const most = values[i] !== null && peaks[i] > Math.round(values[i]) ? peaks[i] : null;
       rows.push({ id: server.id, name: server.name, value: values[i] === null ? '–' : whole(values[i]), most });
     });
-  if (together && known && rows.length > 1) rows.push({ name: 'together', value: sum === 0 && exact > 0 ? '<1' : String(sum), sum: true });
+  if (together && known && rows.length > 1) rows.push({ name: 'together', value: sum === 0 && exact > 0 ? '<1' : String(sum), sum: true, most: mostTogether > sum ? mostTogether : null });
   return tipBox(when, what, rows, notes);
 }
 
