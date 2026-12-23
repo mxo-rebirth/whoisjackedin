@@ -333,11 +333,9 @@ function syncControls() {
   document.querySelectorAll('[data-mode]').forEach((button) => {
     button.setAttribute('aria-pressed', String(stacked ? button.dataset.mode === 'stacked' : button.dataset.mode !== 'stacked'));
   });
-  // The stacked view already shows the total as its top edge.
-  $('together-switch-box').hidden = stacked;
+  // The stacked view already shows the total as its top edge, and its layers leave no room for a shadow.
+  $('line-switches').hidden = stacked;
   $('together-switch').setAttribute('aria-pressed', String(together));
-  // Stacked layers sit on each other, which leaves no room for a shadow.
-  $('peaks-switch-box').hidden = stacked;
   $('peaks-switch').setAttribute('aria-pressed', String(peaksOn));
 }
 
