@@ -16,7 +16,7 @@ Players online now, per server and together.
 ## Features
 
 - Players online now, per server and in total, with 24-hour and all-time peaks
-- Player history chart with zoom, outages dotted, each server's peak and the peak of all together marked
+- Player history chart with zoom, outages dotted, each server's peak and the peak of all together marked, and a switch that shades each line up to the highest count of its steps
 - Daily numbers, weekly pattern, busiest hours, uptime and outages
 - A server that says it is online after everyone left at once is shown as assumed offline
 - Server descriptions
