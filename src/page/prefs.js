@@ -1,5 +1,5 @@
 // The visitor's choices, all in one place: this browser's local storage. None of it is sent to the site.
-// Keys: theme, accent, together, favourite, range, warned, install-later, and last-stats (the last numbers).
+// Keys: theme, accent, together, peaks, favourite, range, warned, install-later, and last-stats (the last numbers).
 // src/theme.js reads theme and accent itself, because it runs before this script loads.
 
 /** A saved choice, or null. A browser that keeps nothing (private mode, blocked storage) simply has none. */
