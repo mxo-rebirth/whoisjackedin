@@ -8,7 +8,11 @@ import { statusOf } from './cards.js';
 
 export let zoom = { start: 0, end: 100 }; // the part of the loaded period on show, in percent
 
-export let stacked = false;
+// What the chart draws: a line per server, the servers as layers on each other, or one line for all of them.
+let style = 'lines';
+const lined = () => style === 'lines';
+const stacked = () => style === 'stacked';
+const summed = () => style === 'together';
 
 export const legendValues = new Map(); // server id -> the number shown next to its name
 
@@ -39,6 +43,8 @@ export const PLAYERS_GRID = { left: 40, right: 16, top: 14, bottom: 84 };
 const SCALE_STEPS = 5;
 // Pixels kept above a peak's dot for its number.
 const PEAK_LABEL_PX = 18;
+// Pixels from the line up to the middle of the heart. On the line it would be lost in it, as both have one color.
+const HEART_LIFT_PX = 12;
 
 export const sliderLook = () => ({
   type: 'slider',
@@ -86,13 +92,29 @@ export function shownWindow() {
   return { from: from + ((to - from) * zoom.start) / 100, to: from + ((to - from) * zoom.end) / 100 };
 }
 
+/** The lower of the lowest count so far and the next. Where one of them was not kept (null), the lowest is not known. */
+const lowerKept = (soFar, next) => (soFar === null || next === null ? null : Math.min(soFar ?? next, next));
+
+/**
+ * Adds a saved step's most and fewest seen at once on all servers together to a joined step. Before `togetherSince`
+ * the most was not kept, and before `togetherMinSince` the fewest, so a step that reaches back there is unsure of it.
+ */
+function joinTogether(step, k, end) {
+  const { together = [], togetherSince = Infinity, togetherMin = [], togetherMinSince = Infinity } = stats.history;
+  if (end <= togetherSince) step.unsure = true;
+  else if (together[k] != null) step.together = Math.max(step.together ?? 0, together[k]);
+  if (end <= togetherMinSince) step.minUnsure = true;
+  else if (togetherMin[k] != null) step.togetherMin = Math.min(step.togetherMin ?? togetherMin[k], togetherMin[k]);
+}
+
 /**
  * Joins the saved steps into about ninety points. Zoomed in, a step holds from 45 to 180 points, so the shape stays.
- * Each step is { start, end, mean, peak }, with one entry per server, null where nothing is known, and `together`,
- * the most seen at once on all servers together, which is not known where the step is `unsure`.
+ * Each step is { start, end, mean, min, max }, with one entry per server, null where nothing is known. `together`
+ * and `togetherMin` are the most and the fewest seen at once on all servers together, which are not known where the
+ * step is `unsure` or `minUnsure`.
  */
 export function joinSteps() {
-  const { bucketMs, points, means, together: mostTogether = [], togetherSince = Infinity, to } = stats.history;
+  const { bucketMs, points, means, mins, to } = stats.history;
   const view = shownWindow();
   // The finest choice is the saved step itself.
   const fits = [bucketMs, ...STEP_WIDTHS.filter((size) => size > bucketMs && size % bucketMs === 0)];
@@ -107,22 +129,23 @@ export function joinSteps() {
     let step = joined.at(-1);
     if (!step || step.start !== start) {
       const blank = (fill) => row.slice(1).map(() => fill);
-      step = { start, end: Math.min(start + width, to), sum: blank(0), count: blank(0), peak: blank(null), together: null, unsure: false };
+      // A server's `min` is undefined until one of its saved steps is read.
+      step = { start, end: Math.min(start + width, to), sum: blank(0), count: blank(0), max: blank(null), min: Array.from({ length: row.length - 1 }), together: null, unsure: false, togetherMin: null, minUnsure: false };
       joined.push(step);
     }
-    // Before `togetherSince` the most of all servers together was not kept.
-    if (row[0] + bucketMs <= togetherSince) step.unsure = true;
-    else if (mostTogether[k] != null) step.together = Math.max(step.together ?? 0, mostTogether[k]);
-    row.slice(1).forEach((peak, i) => {
-      if (peak === null) return;
-      // Data saved by an older version of the page has no averages. The peak stands in.
-      step.sum[i] += means?.[k]?.[i] ?? peak;
+    joinTogether(step, k, row[0] + bucketMs);
+    row.slice(1).forEach((max, i) => {
+      if (max === null) return;
+      // Data saved by an older version of the page has no averages and no lowest counts. The highest stands in for the average.
+      step.sum[i] += means?.[k]?.[i] ?? max;
       step.count[i] += 1;
-      step.peak[i] = Math.max(step.peak[i] ?? 0, peak);
+      step.max[i] = Math.max(step.max[i] ?? 0, max);
+      step.min[i] = lowerKept(step.min[i], mins?.[k]?.[i] ?? null);
     });
   });
   joined.forEach((step) => {
     step.mean = step.sum.map((sum, i) => (step.count[i] ? sum / step.count[i] : null));
+    step.min = step.min.map((min) => min ?? null);
   });
   return { joined, width };
 }
@@ -148,7 +171,7 @@ export function renderPlayersHead() {
   $('players-sub').textContent =
     (isZoomed() ? `${dayTimeFmt.format(view.from)} to ${dayTimeFmt.format(view.to)}` : RANGE_LABEL[name]) +
     (stepMs ? `, averaged over ${lengthWords(stepMs)}` : '') +
-    (stepMs && shaded() ? ', peaks shaded' : '') +
+    (stepMs && shaded() ? ', min to max shaded' : '') +
     (partial ? `, counting since ${dayTimeFmt.format(stats.since)}` : '');
   $('zoom-reset').hidden = !isZoomed();
 }
@@ -187,13 +210,12 @@ export function playersTip(t) {
   // A server with an outage at this moment gets a line of its own: "MxO Revived down".
   return serversTip(
     stepLabel(step),
-    'average',
+    'avg',
     stats.servers.map((server, i) => (hiddenServers.has(server.id) ? undefined : step.mean[i])),
     {
       together: true,
       notes: [...down.map((server) => ({ text: `${server.name} down` })), ...assumed.map((server) => ({ text: `${server.name} assumed offline`, tone: 'assumed' }))],
-      peaks: step.peak,
-      mostTogether: mostAt(step, onShow),
+      spread: { mins: step.min, maxes: step.max, togetherMin: fewestAt(step, onShow), togetherMax: mostAt(step, onShow) },
     },
   );
 }
@@ -331,42 +353,45 @@ function syncControls() {
   renderReadout();
   renderPlayersHead();
   document.querySelectorAll('[data-mode]').forEach((button) => {
-    button.setAttribute('aria-pressed', String(stacked ? button.dataset.mode === 'stacked' : button.dataset.mode !== 'stacked'));
+    button.setAttribute('aria-pressed', String(button.dataset.mode === style));
   });
-  // The stacked view already shows the total as its top edge, and its layers leave no room for a shadow.
-  $('line-switches').hidden = stacked;
-  $('together-switch').setAttribute('aria-pressed', String(together));
-  $('peaks-switch').setAttribute('aria-pressed', String(peaksOn));
+  // The layers of the stacked view leave no room for a band.
+  $('spread-box').hidden = stacked();
+  $('spread-switch').setAttribute('aria-pressed', String(spreadOn));
 }
 
-/** Whether each line carries a shadow up to the highest count of its steps. */
-const shaded = () => peaksOn && !stacked;
+/** The room a mark with its number takes above the point it marks, in pixels. */
+const markRoom = () => PEAK_LABEL_PX + (summed() ? HEART_LIFT_PX : 0);
+
+/** Whether each line lies in a band from the lowest to the highest count of its steps. */
+const shaded = () => spreadOn && !stacked();
 
 /** The most seen at once on all servers together in a step. Known for all of them only, so not with one switched off. */
 const mostAt = (step, shown) => (shown.length === stats.servers.length && !step.unsure ? step.together : null);
+
+/** The fewest, known in the same way. */
+const fewestAt = (step, shown) => (shown.length === stats.servers.length && !step.minUnsure ? step.togetherMin : null);
 
 /** The y scale for what is on show: its top, the tick values, how much one pixel is worth, and a small nudge
  * that keeps lines with the same value a couple of pixels apart. */
 function scaleOf(chart, shown, view) {
   // The scale fits what is on show, so zooming in on a quiet period still fills the chart.
   const sumOf = (step) => shown.reduce((sum, i) => sum + (step.mean[i] ?? 0), 0);
-  // A shadow reaches up to the highest count, so the scale has to hold that.
-  const reachOf = (step, i) => (shaded() ? step.peak[i] : step.mean[i]) ?? 0;
+  // A band reaches up to the highest count, so the scale has to hold that.
+  const reachOf = (step, i) => (shaded() ? step.max[i] : step.mean[i]) ?? 0;
   const mostOf = (step) => (shaded() ? (mostAt(step, shown) ?? 0) : 0);
-  // The "together" line needs room too, which squeezes the servers' lines.
-  const togetherTop = (step) => (together ? Math.max(sumOf(step), mostOf(step)) : 0);
-  const topOf = (step) => (stacked ? sumOf(step) : Math.max(togetherTop(step), ...shown.map((i) => reachOf(step, i))));
+  const topOf = { lines: (step) => Math.max(0, ...shown.map((i) => reachOf(step, i))), stacked: sumOf, together: (step) => Math.max(sumOf(step), mostOf(step)) }[style];
   const plotHeight = Math.max(60, chart.getHeight() - PLAYERS_GRID.top - PLAYERS_GRID.bottom);
   const highest = Math.max(4, ...steps.filter((step) => step.end > view.from && step.start < view.to).map(topOf));
-  // The lines view keeps room above the highest line for a peak's number.
-  const peak = stacked ? highest : highest / (1 - PEAK_LABEL_PX / plotHeight);
+  // A view with lines keeps room above the highest one for the mark at its max.
+  const peak = stacked() ? highest : highest / (1 - markRoom() / plotHeight);
   const tick = niceStep(peak / SCALE_STEPS, true);
   const yMax = Math.ceil(peak / tick) * tick;
   const ticks = Array.from({ length: Math.round(yMax / tick) + 1 }, (_, i) => i * tick);
   // A few pixels of room above and below, so a line on the edge is not cut.
   const pixel = yMax / (plotHeight - 10);
   // Lines that sit on the same value are nudged a couple of pixels apart so each stays visible.
-  const nudge = (k) => (stacked ? 0 : (k - (shown.length - 1) / 2) * 2 * pixel);
+  const nudge = (k) => (lined() ? (k - (shown.length - 1) / 2) * 2 * pixel : 0);
   return { yMax, ticks, pixel, nudge };
 }
 
@@ -389,7 +414,7 @@ function tracksOf(shown, from, to, nudge) {
       known = true;
       sum += value;
       // In the stacked view each server sits on top of the ones before it.
-      tracks[k].push([x, stacked ? sum : value + nudge(k)]);
+      tracks[k].push([x, stacked() ? sum : value + nudge(k)]);
     });
     totals.push([x, known ? sum : null]);
   });
@@ -404,14 +429,14 @@ function downIn(server, from, to) {
   return [...outages, ...spells].toSorted((a, b) => a.from - b.from);
 }
 
-/** Outages: bands in the stacked view, dotted stretches in the lines view. Reshapes `tracks` around them. */
+/** Outages: dotted stretches in the lines view, bands in the other two. Reshapes `tracks` around them. */
 function outageLines(servers, shown, tracks, { from, to, nudge }) {
   // A dotted stretch runs from the outage's exact start to its exact end: along zero when the server said it was
   // down or is assumed to be, as a straight bridge when its feed gave no answer.
   const all = shown.map((i) => downIn(servers[i], from, to));
-  const banded = stacked ? all : shown.map(() => []);
+  const banded = lined() ? shown.map(() => []) : all;
   const dotted = shown.map((i, k) => {
-    if (stacked) return [];
+    if (!lined()) return [];
     const outages = all[k];
     if (!outages.length) return [];
     const known = tracks[k].filter(([, y]) => y !== null);
@@ -446,15 +471,11 @@ function outageLines(servers, shown, tracks, { from, to, nudge }) {
 }
 
 /** The dots that mark where each line is now, when the view reaches the present. */
-function liveDots(servers, shown, tracks) {
-  const live = [];
-  if (!stacked && zoom.end > 99.9) {
-    shown.forEach((i, k) => {
-      const last = tracks[k].at(-1);
-      if (last && last[1] !== null) live.push({ value: last, itemStyle: { color: colorOf(servers[i].id) } });
-    });
-  }
-  return live;
+function liveDots(servers, shown, { tracks, totals }) {
+  if (stacked() || zoom.end <= 99.9) return [];
+  // The totals end on an empty point at the chart's edge, so the last step is the one before it.
+  const ends = lined() ? shown.map((i, k) => [tracks[k].at(-1), colorOf(servers[i].id)]) : [[totals.at(-2), INK.accent]];
+  return ends.filter(([last]) => last && last[1] !== null).map(([value, color]) => ({ value, itemStyle: { color } }));
 }
 
 /** Where a step's point sits: in its middle, or in the middle of what the chart shows of it. */
@@ -474,9 +495,9 @@ function peaksOf(shown, view, { from, yMax, pixel, nudge }) {
   const marks = shown.map((i, k) => {
     // A visit inside a spell has no line to point at.
     const counts = (step) => !assumedThrough(stats.servers[i], step.start, step.end);
-    const best = inView.reduce((top, step) => (counts(step) && (step.peak[i] ?? 0) > (top?.peak[i] ?? 0) ? step : top), null);
-    if ((best?.peak[i] ?? 0) <= 0) return null;
-    const value = best.peak[i];
+    const best = inView.reduce((top, step) => (counts(step) && (step.max[i] ?? 0) > (top?.max[i] ?? 0) ? step : top), null);
+    if ((best?.max[i] ?? 0) <= 0) return null;
+    const value = best.max[i];
     return { x: xOf(best), y: Math.min(value, ceiling) + nudge(k), value, above: value > yMax };
   });
   return marks.map((mark, k) => mark && { ...mark, labelled: !marks.slice(0, k).some((other) => other?.x === mark.x && other.value === mark.value) });
@@ -493,132 +514,123 @@ function peakMark(peak, color) {
     symbol: 'circle',
     symbolSize: 7,
     itemStyle: { color, borderColor: INK.surface, borderWidth: 1.5 },
-    label: { show: Boolean(peak?.labelled), position: peak?.side ?? 'top', distance: 4, color: INK.text, fontFamily: MONO, fontSize: 11, formatter: () => (peak.above ? `↑${peak.value}` : String(peak.value)) },
+    label: { show: Boolean(peak?.labelled), position: 'top', distance: 4, color: INK.text, fontFamily: MONO, fontSize: 11, formatter: () => (peak.above ? `↑${peak.value}` : String(peak.value)) },
     data: peak ? [{ coord: [peak.x, peak.y], value: peak.value }] : [],
   };
 }
 
-// The heart of the "Together" switch, so the mark and its switch stay one shape.
-const HEART = $('together-switch').querySelector('path').getAttribute('d');
+// The heart of the "Together" button, so the mark and its button stay one shape.
+const HEART = document.querySelector('[data-mode="together"] path').getAttribute('d');
 const HEART_SIZE = [11, 10];
-// Pixels from a dot to the middle of a heart right above it.
-const HEART_CLEAR_PX = 10;
 
 /**
  * The moment all servers together had the most on at once in the part on show. It is known for all of them only,
  * so not with one switched off, and not where the part on show reaches back to before it was kept.
  */
-function togetherPeakOf(shown, view, peaks, { from, yMax, pixel }) {
+function togetherPeakOf(shown, view, { from, yMax, pixel }) {
   const xOf = middleOf(from);
   const inView = stepsIn(view, xOf);
   if (shown.length < stats.servers.length || inView.some((step) => step.unsure)) return null;
   const best = inView.reduce((top, step) => ((step.together ?? 0) > (top?.together ?? 0) ? step : top), null);
   if (!best) return null;
-  const x = xOf(best);
-  // A server that peaks at the same moment keeps its dot in sight under the heart.
-  const clear = Math.max(0, ...peaks.filter((mark) => mark?.x === x).map((mark) => mark.y + HEART_CLEAR_PX * pixel));
-  return { x, y: Math.max(Math.min(best.together, yMax - PEAK_LABEL_PX * pixel), clear), value: best.together, above: best.together > yMax, labelled: true };
+  return { x: xOf(best), y: Math.min(best.together, yMax - markRoom() * pixel), value: best.together, above: best.together > yMax, labelled: true };
 }
 
 /**
- * Where the heart takes the room above a server's dot, the server's number moves beside the dot, towards the
- * middle of the chart. It is left out where it says the same as the heart's.
+ * Like the mark at a server's max, as a heart in the color of the line of all servers together, filled as on its
+ * button. It floats above its point, clear of the line and of a dot on it.
  */
-function besideHeart(peaks, most, view, pixel) {
-  const side = most && most.x < (view.from + view.to) / 2 ? 'right' : 'left';
-  const under = (mark) => mark && most && mark.x === most.x && most.y - mark.y < (PEAK_LABEL_PX + HEART_SIZE[1] / 2) * pixel;
-  return peaks.map((mark) => (under(mark) ? { ...mark, side, labelled: mark.labelled && mark.value !== most.value } : mark));
-}
-
-/** Like a server's peak, as a heart in the color of the line of all servers together, outlined as on the switch. */
 const heartMark = (most) => ({
-  ...peakMark(most, INK.muted),
+  ...peakMark(most, INK.accent),
   symbol: `path://${HEART}`,
   symbolSize: HEART_SIZE,
+  symbolOffset: [0, -HEART_LIFT_PX],
   symbolKeepAspect: true,
-  itemStyle: { color: INK.muted, borderColor: INK.muted, borderWidth: 1.5, borderJoin: 'round' },
+  itemStyle: { color: INK.accent, borderColor: INK.accent, borderWidth: 1.5, borderJoin: 'round' },
 });
 
-// How the lines bend between their points. A shadow follows its line only with the same bend.
+// How the lines bend between their points. A band keeps to its line only with the same bend.
 const CURVE = { smooth: 0.4, smoothMonotone: 'x' };
-// A shadow is a light fill with a thin edge along the highest counts. The line of all together is fainter, so its shadow is too.
-const SHADOW = { fill: 0.13, edge: 0.45 };
-const SHADOW_TOGETHER = { fill: 0.06, edge: 0.22 };
+const TOGETHER_ID = 'together';
+// A band is a light fill between two thin edges.
+const BAND = { fill: 0.13, edge: 0.45 };
 
 /**
- * How far above each drawn line the highest count lies, point for point, as the chart stacks by place in the
- * list. A point a line got at an outage's edge takes the highest count of the step it falls in.
+ * The band around each drawn line, point for point, as the chart stacks by place in the list: where it starts and
+ * how far up it reaches. It runs from the lowest to the highest count of the step a point falls in, which also goes
+ * for a point a line got at an outage's edge, and from the line itself where one of the two is not known.
  */
-function risesOf(shown, tracks, totals, nudge) {
+function bandsOf(shown, tracks, totals, nudge) {
   const stepAt = (x) => steps.find((step) => x >= step.start && x < step.end);
-  const above = (most, value) => (most === null ? null : Math.max(0, most - value));
-  const riseAt = (x, value, mostOf) => (stepAt(x) ? above(mostOf(stepAt(x)), value) : 0);
-  const over = (line, mostOf, lift) => line.map(([x, y]) => [x, y === null ? null : riseAt(x, y - lift, mostOf)]);
+  // A band holds its line, also where its counts come from other readings than the average.
+  const ends = (value, [min, max]) => {
+    if (min === null && max === null) return null;
+    const low = Math.min(min ?? value, value);
+    return [low, Math.max(max ?? value, value) - low];
+  };
+  const around = (line, spreadOf, lift) => {
+    const bands = line.map(([x, y]) => (y === null || !stepAt(x) ? null : ends(y - lift, spreadOf(stepAt(x)))));
+    return { under: line.map(([x], n) => [x, bands[n] ? bands[n][0] + lift : null]), rise: line.map(([x], n) => [x, bands[n] ? bands[n][1] : null]) };
+  };
   return {
-    own: shown.map((i, k) => over(tracks[k], (step) => step.peak[i], nudge(k))),
-    all: over(totals, (step) => mostAt(step, shown), 0),
+    own: shown.map((i, k) => around(tracks[k], (step) => [step.min[i], step.max[i]], nudge(k))),
+    all: around(totals, (step) => [fewestAt(step, shown), mostAt(step, shown)], 0),
   };
 }
 
-/** A shadow over a line: a hidden copy of the line, with the way up to the highest count stacked on it as a fill. */
-function shadowOver(id, line, rise, color, look) {
-  const hidden = { type: 'line', stack: `${id}-shadow`, ...CURVE, symbol: 'none', silent: true, animation: false, z: 2, lineStyle: { opacity: 0 }, tooltip: { show: false } };
+/** A band around a line: its lower edge, with the way up to its upper edge stacked on it as a fill. */
+function bandOver(id, { under, rise }, color) {
+  const edge = { type: 'line', stack: `${id}-band`, ...CURVE, symbol: 'none', silent: true, animation: false, z: 2, lineStyle: { width: 1, color, opacity: BAND.edge }, tooltip: { show: false } };
   return [
-    { ...hidden, id: `${id}-under`, data: line },
+    { ...edge, id: `${id}-under`, data: under },
     // Stacked whatever the sign, as a line at zero is nudged a little below it.
-    { ...hidden, id: `${id}-shadow`, stackStrategy: 'all', data: rise, lineStyle: { width: 1, color, opacity: look.edge }, areaStyle: { color, opacity: look.fill } },
+    { ...edge, id: `${id}-band`, stackStrategy: 'all', data: rise, areaStyle: { color, opacity: BAND.fill } },
   ];
 }
 
-/** The shadows of the servers' lines, and of the line of all together where that is on. */
-function shadowSeries(servers, shown, { tracks, totals, nudge }) {
-  const { own, all } = risesOf(shown, tracks, totals, nudge);
-  return [
-    ...(together ? shadowOver('together', totals, all, INK.muted, SHADOW_TOGETHER) : []),
-    ...shown.flatMap((i, k) => shadowOver(servers[i].id, tracks[k], own[k], colorOf(servers[i].id), SHADOW)),
-  ];
+/** The bands of the lines on show: each server's, or the one of all servers together. */
+function bandSeries(servers, shown, { tracks, totals, nudge }) {
+  const { own, all } = bandsOf(shown, tracks, totals, nudge);
+  return lined() ? shown.flatMap((i, k) => bandOver(servers[i].id, own[k], colorOf(servers[i].id))) : bandOver(TOGETHER_ID, all, INK.accent);
 }
+
+/** What a line of the chart has whichever it is: a server's or the one of all servers together. */
+const lineLook = (color) => ({ type: 'line', ...CURVE, showSymbol: false, symbol: 'circle', symbolSize: 9, itemStyle: { color, borderColor: INK.surface, borderWidth: 2 } });
 
 function seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, most, from, to }) {
+  const layered = stacked();
+  const alone = summed();
   return [
     // Never drawn. It gives the strip under the chart its shape.
     { id: 'total', type: 'line', data: totals, symbol: 'none', silent: true, animation: false, lineStyle: { opacity: 0 }, tooltip: { show: false } },
-    // All servers together: faint, behind the servers' own lines, and only when switched on.
+    // All servers together, in the view that shows nothing else.
     {
-      id: 'together',
-      type: 'line',
-      data: !stacked && together ? totals : [],
-      ...CURVE,
-      showSymbol: false,
-      silent: true,
-      animation: false,
-      z: 1,
-      lineStyle: { width: 1.25, color: INK.muted, opacity: 0.35 },
-      tooltip: { show: false },
+      ...lineLook(INK.accent),
+      id: TOGETHER_ID,
+      data: alone ? totals : [],
+      z: 3,
+      lineStyle: { width: 2, color: INK.accent },
+      emphasis: { lineStyle: { width: 2 } },
       markPoint: heartMark(most),
     },
     ...shown.map((i, k) => {
       const server = servers[i];
       const color = colorOf(server.id);
       return {
+        ...lineLook(color),
         id: server.id,
         name: server.name,
-        type: 'line',
-        data: tracks[k],
-        ...CURVE,
-        showSymbol: false,
-        symbol: 'circle',
-        symbolSize: 9,
+        // Without its line a server still shows its outages.
+        data: alone ? [] : tracks[k],
         // Paint order comes from the place in the list, not from the order the chart first saw the series in.
-        z: stacked ? 10 - k : 3 + k,
-        itemStyle: { color, borderColor: INK.surface, borderWidth: 2 },
+        z: layered ? 10 - k : 3 + k,
         // Stacked layers: a bright line along each layer's top and a dim fill that fades towards the bottom,
         // so the shape reads from its edges instead of from blocks of solid color.
-        lineStyle: { width: stacked ? 1.5 : 2, color },
-        areaStyle: stacked
+        lineStyle: { width: layered ? 1.5 : 2, color },
+        areaStyle: layered
           ? { opacity: 1, color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [{ offset: 0, color: mix(color, INK.surface, 0.42) }, { offset: 1, color: mix(color, INK.surface, 0.14) }] } }
           : { opacity: 0 },
-        emphasis: { lineStyle: { width: stacked ? 1.5 : 2 } },
+        emphasis: { lineStyle: { width: layered ? 1.5 : 2 } },
         markPoint: peakMark(peaks[k], color),
         // Pointing at an outage, banded or dotted, adds a line like "MxO Revived down" to the hover box.
         markArea: {
@@ -694,12 +706,11 @@ export function renderPlayers() {
   const { yMax, ticks, pixel, nudge } = scaleOf(chart, shown, view);
   const { tracks, totals } = tracksOf(shown, from, to, nudge);
   const { banded, dotted } = outageLines(servers, shown, tracks, { from, to, nudge });
-  const live = liveDots(servers, shown, tracks);
-  const ownPeaks = stacked ? shown.map(() => null) : peaksOf(shown, view, { from, yMax, pixel, nudge });
-  const most = !stacked && together ? togetherPeakOf(shown, view, ownPeaks, { from, yMax, pixel }) : null;
-  const peaks = besideHeart(ownPeaks, most, view, pixel);
+  const live = liveDots(servers, shown, { tracks, totals });
+  const peaks = lined() ? peaksOf(shown, view, { from, yMax, pixel, nudge }) : shown.map(() => null);
+  const most = summed() ? togetherPeakOf(shown, view, { from, yMax, pixel }) : null;
   const lines = seriesOf(servers, shown, { tracks, totals, banded, dotted, live, peaks, most, from, to });
-  const series = shaded() ? [...lines, ...shadowSeries(servers, shown, { tracks, totals, nudge })] : lines;
+  const series = shaded() ? [...lines, ...bandSeries(servers, shown, { tracks, totals, nudge })] : lines;
 
   const zoomBase = { filterMode: 'none', minValueSpan: 2 * bucketMs, ...(fresh ? { start: 0, end: 100 } : {}) };
   chart.setOption(
@@ -741,25 +752,17 @@ export function renderPlayers() {
   renderPlayersTable();
 }
 
-// On unless the visitor switched it off: the whole community first.
-export let together = pref('together') !== 'off';
-$('together-switch').addEventListener('click', () => {
-  together = !together;
-  setPref('together', together ? 'on' : 'off');
-  renderPlayers();
-});
-
-// Off unless the visitor switched it on: the shadows widen the scale, which flattens the lines.
-export let peaksOn = pref('peaks') === 'on';
-$('peaks-switch').addEventListener('click', () => {
-  peaksOn = !peaksOn;
-  setPref('peaks', peaksOn ? 'on' : 'off');
+// Off unless the visitor switched it on: the bands widen the scale, which flattens the lines.
+export let spreadOn = pref('spread') === 'on';
+$('spread-switch').addEventListener('click', () => {
+  spreadOn = !spreadOn;
+  setPref('spread', spreadOn ? 'on' : 'off');
   renderPlayers();
 });
 
 document.querySelectorAll('[data-mode]').forEach((button) => {
   button.addEventListener('click', () => {
-    stacked = button.dataset.mode === 'stacked';
+    style = button.dataset.mode;
     renderPlayers();
   });
 });

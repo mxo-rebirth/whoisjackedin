@@ -159,7 +159,7 @@ function peaksOf(server) {
   const peaks = html('div', 'peaks');
   const recordAt = server.allTime?.recordAt;
   const when = recordAt ? `, ${ago(recordAt)}` : '';
-  const known = [[server.allTime?.peak24, '24-hour peak'], [server.allTime?.recordPeak, `all-time peak${when}`]].filter(([value]) => value != null);
+  const known = [[server.allTime?.peak24, '24-hour max'], [server.allTime?.recordPeak, `all-time max${when}`]].filter(([value]) => value != null);
   peaks.append(...known.map(([value, label]) => tally(value, label)));
   return peaks;
 }
@@ -256,7 +256,7 @@ export function renderRanking() {
     $('rank-players'),
     stats.servers.map((server) => {
       const s = server.summary;
-      return { server, value: s.answered ? s.average : null, note: s.answered ? `most at once: ${s.peak}, ${nowText(server.now)}` : 'No data yet' };
+      return { server, value: s.answered ? s.average : null, note: s.answered ? `max: ${s.peak}, ${nowText(server.now)}` : 'No data yet' };
     }),
     (value) => `${whole(value)} on average`,
   );

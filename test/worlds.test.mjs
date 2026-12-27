@@ -35,7 +35,7 @@ const THREE = [said(on(0), on(3)), silent, said(off, on(5))];
 test("each world's players are saved next to the server's total, and a stand-in has none", () => {
   const { state, lines } = run(THREE);
   assert.deepEqual(lines, [lineOf(0, 'e1:3;Er1:0;Ep1:3'), lineOf(1, 'e1:3', STOOD_IN), lineOf(2, 'e1:5;Er0:0;Ep1:5')]);
-  assert.deepEqual([state.hours.e[HOUR], state.hours.Er[HOUR], state.hours.Ep[HOUR]], [[11, 3, 3, 5], [0, 2, 1, 0], [8, 2, 2, 5]]);
+  assert.deepEqual([state.hours.e[HOUR], state.hours.Er[HOUR], state.hours.Ep[HOUR]], [[11, 3, 3, 5, 3], [0, 2, 1, 0, 0], [8, 2, 2, 5, 3]]);
   assert.equal(state.total.recordPeak, 5 + OTHERS, 'a world is not counted a second time');
 });
 
@@ -46,16 +46,16 @@ const times = (length, answer) => Array.from({ length }, () => answer);
 test("a world's readings are what the feed said, so they do not add up to its server's", () => {
   const short = run([said(on(2), on(3)), ...times(3, said(off, off)), said(on(2), on(3))]);
   assert.equal(short.lines[1], lineOf(1, 'e1:5;Er0:0;Ep0:0', STOOD_IN), 'the server has a stand-in while the stop is in doubt');
-  assert.deepEqual(hoursOf(short.state), [[25, 5, 5, 5], [4, 5, 2, 2], [6, 5, 2, 3]], 'a short stop is bridged for the server only');
+  assert.deepEqual(hoursOf(short.state), [[25, 5, 5, 5, 5], [4, 5, 2, 2, 0], [6, 5, 2, 3, 0]], 'a short stop is bridged for the server only');
 
   const stop = times(CONFIRM_CHECKS + 5, said(off, off));
   const confirmed = hoursOf(run([said(on(1), on(3)), ...stop, said(on(1), on(3))]).state);
-  assert.deepEqual(confirmed, [[8, stop.length + 2, 2, 4], [2, stop.length + 2, 2, 1], [6, stop.length + 2, 2, 3]], 'a confirmed stop: down as often as the server');
+  assert.deepEqual(confirmed, [[8, stop.length + 2, 2, 4, 0], [2, stop.length + 2, 2, 1, 0], [6, stop.length + 2, 2, 3, 0]], 'a confirmed stop: down as often as the server');
   const oneDown = run([said(on(1), on(3)), ...stop.map(() => said(off, on(3))), said(on(1), on(3))]).state.hours;
   assert.deepEqual(oneDown.Er[HOUR], confirmed[1], 'the same with the other world up');
 
   const noAnswer = run([said(on(2), on(3)), ...times(5, said(off, off)), ...times(CONFIRM_CHECKS, silent), said(on(2), on(3))]);
-  assert.deepEqual(hoursOf(noAnswer.state), [[10, 2, 2, 5], [4, 7, 2, 2], [6, 7, 2, 3]], 'an outage kept as "no answer" leaves the worlds their "down" answers');
+  assert.deepEqual(hoursOf(noAnswer.state), [[10, 2, 2, 5, 5], [4, 7, 2, 2, 0], [6, 7, 2, 3, 0]], 'an outage kept as "no answer" leaves the worlds their "down" answers');
 });
 
 test('the page reads the same numbers with the worlds in the lines', async (t) => {
