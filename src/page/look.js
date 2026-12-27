@@ -110,29 +110,57 @@ export function chartIn(node) {
   return chart;
 }
 
+/** One line of a hover box: the server's color mark, the name, then the numbers. */
+function tipLine(row, cells) {
+  const line = html('div', row.sum ? 'tip-row sum' : 'tip-row');
+  line.append(row.id ? key(row.id) : html('span'), html('span', 'name', row.name ?? ''), ...cells);
+  return line;
+}
+
+const noteLine = (note) => html('div', `tip-note ${note.tone ?? ''}`, note.text);
+
 /** The box shown on hover: when it was, what the numbers are, then one line per row as { id, name, value }. */
 export function tipBox(when, what, rows, notes = []) {
   const box = html('div');
   box.append(html('div', 'tip-when', when), html('div', 'tip-what', what));
-  box.append(
-    ...notes.map((note) => html('div', `tip-note ${note.tone ?? ''}`, note.text)),
-    ...rows.map((row) => {
-      const line = html('div', row.sum ? 'tip-row sum' : 'tip-row');
-      const value = html('strong', '', row.value);
-      if (row.most) value.append(html('span', 'tip-most', `most ${row.most}`));
-      line.append(row.id ? key(row.id) : html('span'), html('span', 'name', row.name ?? ''), value);
-      return line;
-    }),
-  );
+  box.append(...notes.map(noteLine), ...rows.map((row) => tipLine(row, [html('strong', '', row.value)])));
   return box;
 }
 
 /**
- * The hover box every chart uses. `values` has one entry per server: a number, null for no data, or
- * undefined to leave the server out. `peaks`, in the same order, adds the most seen at once where higher. `together` adds a sum row, which only suits averages: peaks
- * happen at different moments, so they cannot be added up. `mostTogether` is the most on all servers at once, where known.
+ * The same box with the lowest and the highest count around each row's number, as { min, value, max }. What the
+ * numbers are heads the middle of the three.
  */
-export function serversTip(when, what, values, { together = false, notes = [], peaks = [], mostTogether = null } = {}) {
+function spreadBox(when, what, rows, notes) {
+  const box = html('div', 'tip-spread');
+  const heads = html('div', 'tip-row tip-heads');
+  heads.append(html('span'), html('span'), ...['min', what, 'max'].map((name) => html('span', '', name)));
+  const beside = (text) => html('span', 'tip-beside', text);
+  box.append(html('div', 'tip-when', when), ...notes.map(noteLine), heads);
+  box.append(...rows.map((row) => tipLine(row, [beside(row.min), html('strong', '', row.value), beside(row.max)])));
+  return box;
+}
+
+/** A count as text, with a dash where it is not known. */
+const countText = (count) => (count == null ? '–' : String(count));
+
+/**
+ * What stands beside the sum of the averages: the fewest and the most on all servers at once. One that is not known,
+ * or lies on the wrong side of a sum of rounded numbers, is left out.
+ */
+function besideSum(sum, { togetherMin, togetherMax }) {
+  const min = togetherMin !== null && togetherMin <= sum ? togetherMin : null;
+  const max = togetherMax !== null && togetherMax >= sum ? togetherMax : null;
+  return { min: countText(min), max: countText(max) };
+}
+
+/**
+ * The hover box every chart uses. `values` has one entry per server: a number, null for no data, or undefined to
+ * leave the server out. `together` adds a sum row, which only suits averages. `spread` puts each server's lowest and
+ * highest count beside its average, from `mins` and `maxes` in the same order. Those cannot be added up, as each
+ * server has them at a moment of its own, so the sum row gets `togetherMin` and `togetherMax`, null where not known.
+ */
+export function serversTip(when, what, values, { together = false, notes = [], spread = null } = {}) {
   let sum = 0;
   let exact = 0;
   let known = 0;
@@ -140,18 +168,18 @@ export function serversTip(when, what, values, { together = false, notes = [], p
   inViewOrder()
     .filter(([, i]) => values[i] !== undefined)
     .forEach(([server, i]) => {
-      if (values[i] !== null) {
+      const has = values[i] !== null;
+      if (has) {
         // The whole numbers shown are added up, so the rows always add up to the "together" row.
         sum += Math.round(values[i]);
         exact += values[i];
         known += 1;
       }
-      // An average hides a short high, so a higher moment in the same stretch is named next to it.
-      const most = values[i] !== null && peaks[i] > Math.round(values[i]) ? peaks[i] : null;
-      rows.push({ id: server.id, name: server.name, value: values[i] === null ? '–' : whole(values[i]), most });
+      const beside = spread && { min: countText(has ? spread.mins[i] : null), max: countText(has ? spread.maxes[i] : null) };
+      rows.push({ id: server.id, name: server.name, value: has ? whole(values[i]) : '–', ...beside });
     });
-  if (together && known && rows.length > 1) rows.push({ name: 'together', value: sum === 0 && exact > 0 ? '<1' : String(sum), sum: true, most: mostTogether > sum ? mostTogether : null });
-  return tipBox(when, what, rows, notes);
+  if (together && known && rows.length > 1) rows.push({ name: 'together', value: sum === 0 && exact > 0 ? '<1' : String(sum), sum: true, ...(spread && besideSum(sum, spread)) });
+  return spread ? spreadBox(when, what, rows, notes) : tipBox(when, what, rows, notes);
 }
 
 /** Shows a chart's hover box at one of its x values, as if the pointer were there. */

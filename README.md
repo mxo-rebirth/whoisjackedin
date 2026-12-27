@@ -9,14 +9,14 @@ Live player counts for The Matrix Online community servers: MxO Rejacked, MxO Re
 
 To play on a Mac, see [mxo-apple-silicon](https://github.com/mxo-rebirth/mxo-apple-silicon).
 
-![The site in dark mode: 21 players online across four servers, the 24-hour and all-time peaks, and a card per server with its players and peaks](docs/screenshot.jpg)
+![The site in dark mode: 21 players online across four servers, the 24-hour and all-time max, and a card per server with its players and max](docs/screenshot.jpg)
 
 Players online now, per server and together.
 
 ## Features
 
-- Players online now, per server and in total, with 24-hour and all-time peaks
-- Player history chart with zoom, outages dotted, each server's peak and the peak of all together marked, and a switch that shades each line up to the highest count of its steps
+- Players online now, per server and in total, with the 24-hour and all-time max
+- Player history chart with zoom, outages dotted, each server's max marked, the min, average and max of every step on hover, a switch that shades each line from min to max, and a view with one line for all servers together
 - Daily numbers, weekly pattern, busiest hours, uptime and outages
 - A server that says it is online after everyone left at once is shown as assumed offline
 - Server descriptions
@@ -24,9 +24,9 @@ Players online now, per server and together.
 - Installable as a PWA, works offline
 - `?range=` (`1h`, `24h`, `7d`, `30d`, `all`) opens a time range, `?gaps` lists short status-page blips
 
-![The player history chart over 7 days: one line per server, each with its peak marked, and a zoom bar below](docs/chart.jpg)
+![The player history chart over 7 days: one line per server, each with its max marked, and a zoom bar below](docs/chart.jpg)
 
-Seven days of players, each server's peak marked.
+Seven days of players, each server's max marked.
 
 ## Data
 
@@ -87,7 +87,7 @@ Without the database there is no history.
 
 A visit is stored as the time, country, device type, browser and system names, referrer and a daily-changing fingerprint, deleted after 90 days. No IP addresses, no tracking cookies. Daily totals are kept, and `npm run visitors -- 365` shows them. The archive holds only those daily totals, never single visits.
 
-The browser keeps the theme, color, "Together" switch, favourite server, range, last numbers and dismissed boxes in its local storage. None of it is sent to the site.
+The browser keeps the theme, color, "Min–max" switch, favourite server, range, last numbers and dismissed boxes in its local storage. None of it is sent to the site.
 
 ## License
 

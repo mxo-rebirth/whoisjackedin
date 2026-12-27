@@ -15,13 +15,13 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="MxO Server Stats">
 <meta property="og:title" content="MxO Server Stats: The Matrix Online player counts, live">
-<meta property="og:description" content="Live player counts, peaks, uptime and history for The Matrix Online community servers: Rejacked, MxO Revived, MxOEmu and openMXO.">
+<meta property="og:description" content="Live player counts, 24-hour and all-time max, uptime and history for The Matrix Online community servers: Rejacked, MxO Revived, MxOEmu and openMXO.">
 <meta property="og:url" content="__SITE__/">
 <meta property="og:image" content="__SITE__/assets/icons/og.jpg">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"MxO Server Stats","url":"__SITE__/","inLanguage":"en","description":"Live player counts, peaks, uptime and history for The Matrix Online community servers: Rejacked, MxO Revived, MxOEmu and openMXO."}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"MxO Server Stats","url":"__SITE__/","inLanguage":"en","description":"Live player counts, 24-hour and all-time max, uptime and history for The Matrix Online community servers: Rejacked, MxO Revived, MxOEmu and openMXO."}</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%23030604'/%3E%3Cpath d='M3 12V8M6.5 12V5M10 12V9M13.5 12V4' stroke='%233dff8f' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E">
 <style>
   :root {
@@ -299,15 +299,13 @@
   .ranges button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .ranges button:focus-visible, .link-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .modes { display: inline-flex; padding: 2px; border: 1px solid var(--border); border-radius: 4px; background: var(--control); text-transform: none; letter-spacing: 0; font-weight: 400; }
-  .modes button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--t-note); color: var(--ink-2); background: none; border: 0; border-radius: 3px; padding: 4px 8px; cursor: pointer; }
+  .modes button { display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: var(--t-note); color: var(--ink-2); background: none; border: 0; border-radius: 3px; padding: 4px 7px; cursor: pointer; }
   .modes button:hover { color: var(--accent); }
   .modes button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--ink); }
-  /* The heart is drawn like the other icons: an outline, filled with the accent while Together is on. */
+  /* The heart is drawn like the other icons: an outline, filled with the accent while its view is on. */
   .heart { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
   .modes button[aria-pressed="true"] .heart { fill: var(--accent); stroke: var(--accent); }
   .modes button:focus-visible, .legend button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  /* Switches that are each on or off keep a sliver between them, so two that are on do not read as one. */
-  .modes.switches { gap: 2px; }
   .chart-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
   .legend button { display: inline-flex; align-items: center; gap: 7px; font: inherit; color: var(--ink-2); background: none; border: 0; padding: 0; cursor: pointer; }
   .legend button[aria-pressed="false"] { opacity: 0.4; text-decoration: line-through; }
@@ -348,7 +346,12 @@
   .tip-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 8px; }
   .tip-row .name { color: var(--ink-2); }
   .tip-row strong { font-weight: 600; text-align: right; padding-left: 10px; }
-  .tip-row .tip-most { margin-left: 6px; font-weight: 400; color: var(--muted); }
+  /* Three numbers a row: the lowest count, the average and the highest. */
+  .tip-spread .tip-when { margin-bottom: 5px; }
+  .tip-spread .tip-row { grid-template-columns: 12px 1fr repeat(3, 3.5ch); }
+  .tip-spread .tip-row strong { padding-left: 0; }
+  .tip-beside { text-align: right; color: var(--muted); }
+  .tip-heads span { text-align: right; font-size: var(--t-label); text-transform: uppercase; color: var(--muted); }
   .tip-row.sum { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--axis); }
   .mini + .mini { margin-top: 16px; }
   .mini-head { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
@@ -517,7 +520,7 @@
     .card { padding: 14px 16px; }
     .ranges button { padding: 4px 9px; }
     /* Tight enough for both boxes of switches to share a row on a narrow phone. */
-    .modes button { padding: 4px 7px; }
+    .modes button { padding: 4px 5px; }
     .chart-tools { gap: 8px; }
     .strip { gap: 1px; }
   }
@@ -569,12 +572,12 @@
       </div>
       <div class="stat">
         <div class="stat-value" id="total-peak24">–</div>
-        <div class="stat-label">24-hour peak</div>
+        <div class="stat-label">24-hour max</div>
         <div class="note">all servers</div>
       </div>
       <div class="stat">
         <div class="stat-value" id="total-record">–</div>
-        <div class="stat-label">all-time peak</div>
+        <div class="stat-label">all-time max</div>
         <div class="note" id="total-record-when">&nbsp;</div>
       </div>
     </div>
@@ -611,10 +614,10 @@
             <div class="modes" role="group" aria-label="Chart style">
               <button type="button" data-mode="lines">Lines</button>
               <button type="button" data-mode="stacked">Stacked</button>
+              <button type="button" data-mode="together" title="One line for all servers together, with a heart at its max"><svg class="heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.4 2.9 8.5a3 3 0 0 1 0-4.3 3.1 3.1 0 0 1 4.4 0L8 4.9l.7-.7a3.1 3.1 0 0 1 4.4 0 3 3 0 0 1 0 4.3Z"/></svg>Together</button>
             </div>
-            <div class="modes switches" id="line-switches">
-              <button type="button" id="together-switch" aria-pressed="true" title="A faint line for all servers together, with a heart at their peak"><svg class="heart" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.4 2.9 8.5a3 3 0 0 1 0-4.3 3.1 3.1 0 0 1 4.4 0L8 4.9l.7-.7a3.1 3.1 0 0 1 4.4 0 3 3 0 0 1 0 4.3Z"/></svg>Together</button>
-              <button type="button" id="peaks-switch" aria-pressed="false" title="A shadow over each line, up to the highest count of its step">Peaks</button>
+            <div class="modes" id="spread-box">
+              <button type="button" id="spread-switch" aria-pressed="false" title="A band around each line, from the min to the max of its step">Min–max</button>
             </div>
             <button type="button" class="link-button" data-table="players-table" aria-expanded="false" aria-controls="players-table">Show as table</button>
           </div>
@@ -640,15 +643,15 @@
 
       <section class="card" aria-label="Summary for the selected range">
         <table class="facts">
-          <thead><tr><th scope="col">Server</th><th scope="col">Most at once</th><th scope="col">Average</th><th scope="col">Uptime</th></tr></thead>
+          <thead><tr><th scope="col">Server</th><th scope="col">Max</th><th scope="col">Avg</th><th scope="col">Uptime</th></tr></thead>
           <tbody id="summary-rows"></tbody>
         </table>
       </section>
     </div>
 
-    <h2><span class="title">Day by day</span> <span class="note">most operatives seen at once on each day</span></h2>
+    <h2><span class="title">Day by day</span> <span class="note">each server's max on each day</span></h2>
     <section class="card">
-      <div class="echart" id="daily-chart" tabindex="0" role="img" aria-label="Most operatives per day for each server. Use the left and right arrow keys to read values."></div>
+      <div class="echart" id="daily-chart" tabindex="0" role="img" aria-label="Each server's max on each day. Use the left and right arrow keys to read values."></div>
     </section>
 
     <h2><span class="title">Uptime</span> <span class="note">one square per day, last 90 days</span></h2>
@@ -710,7 +713,7 @@
     <h2><span class="title">Records</span> <span class="note" id="alltime-scope"></span></h2>
     <section class="card">
       <table class="facts">
-        <thead><tr><th scope="col">Server</th><th scope="col">Most operatives ever</th><th scope="col">Last operative seen</th></tr></thead>
+        <thead><tr><th scope="col">Server</th><th scope="col">All-time max</th><th scope="col">Last operative seen</th></tr></thead>
         <tbody id="records-rows"></tbody>
       </table>
     </section>
@@ -720,7 +723,7 @@
       <ul class="rows" id="outages"><li class="note">Nothing loaded yet.</li></ul>
       <div id="gaps-block" hidden>
         <div class="eyebrow gaps-title">Short gaps</div>
-        <p class="note gaps-note">Moments when a server's status page gave no clear answer for a few checks. The count stays at the last known number during these, so a peak in that moment is missed.</p>
+        <p class="note gaps-note">Moments when a server's status page gave no clear answer for a few checks. The count stays at the last known number during these, so a new max in that moment is missed.</p>
         <ul class="rows" id="gaps"></ul>
       </div>
     </section>
