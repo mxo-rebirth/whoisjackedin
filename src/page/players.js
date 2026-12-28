@@ -357,14 +357,14 @@ function syncControls() {
   });
   // The layers of the stacked view leave no room for a band.
   $('spread-box').hidden = stacked();
-  $('spread-switch').setAttribute('aria-pressed', String(spreadOn));
+  $('spread-switch').setAttribute('aria-pressed', String(shaded()));
 }
 
 /** The room a mark with its number takes above the point it marks, in pixels. */
 const markRoom = () => PEAK_LABEL_PX + (summed() ? HEART_LIFT_PX : 0);
 
-/** Whether each line lies in a band from the lowest to the highest count of its steps. */
-const shaded = () => spreadOn && !stacked();
+/** Whether each line lies in a band from the lowest to the highest count of its steps. The stacked view has none. */
+const shaded = () => spread[style] ?? false;
 
 /** The most seen at once on all servers together in a step. Known for all of them only, so not with one switched off. */
 const mostAt = (step, shown) => (shown.length === stats.servers.length && !step.unsure ? step.together : null);
@@ -752,11 +752,13 @@ export function renderPlayers() {
   renderPlayersTable();
 }
 
-// Off unless the visitor switched it on: the bands widen the scale, which flattens the lines.
-export let spreadOn = pref('spread') === 'on';
+// The lines start without bands, which widen the scale and flatten them. The one line of all servers together
+// starts with its band. Each view keeps the visitor's own choice.
+const SPREAD_PREF = { lines: 'spread', together: 'spread-together' };
+let spread = { lines: pref(SPREAD_PREF.lines) === 'on', together: pref(SPREAD_PREF.together) !== 'off' };
 $('spread-switch').addEventListener('click', () => {
-  spreadOn = !spreadOn;
-  setPref('spread', spreadOn ? 'on' : 'off');
+  spread = { ...spread, [style]: !spread[style] };
+  setPref(SPREAD_PREF[style], spread[style] ? 'on' : 'off');
   renderPlayers();
 });
 
